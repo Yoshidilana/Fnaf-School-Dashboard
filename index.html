@@ -5463,6 +5463,9 @@ main {
                 <button id="btn-multi-global" onclick="window.openMultiSubjectGenerator()" class="hidden bg-blue-900/20 text-blue-500 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-blue-700 hover:text-white transition-all border border-blue-600/30">
         📚 Multi-Materia
     </button>
+                <button id="btn-complete-mass-global" onclick="window.openCompleteMassGenerator()" class="hidden bg-emerald-900/20 text-emerald-700 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-emerald-700 hover:text-white transition-all border border-emerald-600/30">
+                    🧪 Generatore Completo
+                </button>
             <!-- Aggiornato bottone -->
             <button onclick="window.changeMenu('classi')" class="bg-zinc-100 text-zinc-700 px-4 py-2 rounded-xl font-black text-[9px] uppercase hover:bg-zinc-200">Indietro</button>
         </div>
@@ -5550,6 +5553,9 @@ main {
                 <button id="btn-multi-tabellone" onclick="window.openMultiSubjectGenerator()" class="hidden bg-blue-900/20 text-blue-500 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-blue-700 hover:text-white transition-all border border-blue-600/30">
         📚 Multi-Materia
     </button>
+                <button id="btn-complete-mass-tabellone" onclick="window.openCompleteMassGenerator()" class="hidden bg-emerald-900/20 text-emerald-700 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-emerald-700 hover:text-white transition-all border border-emerald-600/30">
+                    🧪 Generatore Completo
+                </button>
             <!-- Bottone corretto -->
             <button onclick="window.changeMenu('classi')" class="!bg-zinc-100 !text-zinc-900 px-4 py-2 rounded-xl font-black text-[9px] uppercase hover:!bg-zinc-200">
                 Indietro
@@ -6965,10 +6971,14 @@ toggle('home-btn-pagella', isStudente);
         toggle('btn-mass-tabellone', isStaffDidattico);
         toggle('btn-multi-global', isStaffDidattico);
         toggle('btn-multi-tabellone', isStaffDidattico);
+        toggle('btn-complete-mass-global', isStaffDidattico);
+        toggle('btn-complete-mass-tabellone', isStaffDidattico);
     } else {
         toggle('prof-grade-panel', false);
         toggle('btn-mass-global', false);
         toggle('btn-mass-tabellone', false);
+        toggle('btn-complete-mass-global', false);
+        toggle('btn-complete-mass-tabellone', false);
     }
     
     // Bacheca: Admin, Presidi, Segreteria, Tecnici e Bidelli possono scrivere circolari
@@ -15766,6 +15776,518 @@ window.smartNavigateToRegistry = () => {
         // Rotta alternativa: Hub Classi
         alert("⚠️ Nessuna classe selezionata.\nVerrai reindirizzato all'Hub Classi per sceglierne una.");
         window.changeMenu('classi');
+    }
+};
+
+window.openCompleteMassGenerator = () => {
+    const cls = window.selectedClass;
+    if (!cls || cls === 'ALL' || !CLASSI_VALIDE.includes(cls)) {
+        alert('Seleziona una classe specifica.');
+        return;
+    }
+
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const annualSubjects = window.getAnnualClassSubjects(cls, ay);
+    const userSubjects = (window.currentUserData?.materie || []).map(subject => subject.toLowerCase().trim());
+    const isManagement = [ROLES.ADMIN, ROLES.PRESIDE, ROLES.VICE_PRESIDE].includes(window.userRole);
+    const subjects = isManagement
+        ? annualSubjects
+        : annualSubjects.filter(subject => userSubjects.includes(subject.toLowerCase().trim()));
+    if (subjects.length === 0) {
+        alert(`Nessuna materia assegnata trovata per la classe ${cls} nell'A.S. ${ay}.`);
+        return;
+    }
+
+    const overlay = document.getElementById('modal-overlay');
+    const confirmButton = document.getElementById('modal-confirm');
+    document.getElementById('modal-title').innerText = 'Generatore Completo · Tutte le Materie';
+    confirmButton.disabled = false;
+    confirmButton.innerText = 'Conferma';
+    confirmButton.classList.add('hidden');
+    overlay.classList.add('quick-mass-grades-modal');
+    overlay.classList.replace('hidden', 'flex');
+    window.completeMassConfigs = [];
+    window.completeMassStudents = [];
+
+    const countOptions = (min, selected) => Array.from(
+        { length: 6 - min },
+        (_, index) => min + index
+    ).map(count => `<option value="${count}" ${count === selected ? 'selected' : ''}>${count}</option>`).join('');
+    document.getElementById('modal-body').innerHTML = `
+        <div id="complete-mass-step-1" class="space-y-4">
+            <div class="agenda-form-intro">
+                <span class="agenda-form-icon">🧪</span>
+                <div>
+                    <p class="text-[10px] font-black uppercase text-emerald-700">Tutte le materie · Classe ${escapeCalendarHtml(cls)}</p>
+                    <p class="text-xs text-zinc-500">Imposta da 1 a 5 voti orali e scritti per materia. I pratici sono facoltativi (0–5).</p>
+                </div>
+            </div>
+            <div id="complete-mass-subject-configs" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1 custom-scroll">
+                ${subjects.map(subject => `
+                    <div class="complete-mass-subject mass-config-card" data-sub="${escapeCalendarHtml(subject.toLowerCase().trim())}">
+                        <p class="mb-2 text-[10px] font-black uppercase text-emerald-800">${escapeCalendarHtml(subject)}</p>
+                        <div class="grid grid-cols-3 gap-2">
+                            <label class="text-[8px] font-black uppercase text-zinc-500">Orali
+                                <select class="complete-count-oral modal-input !py-1.5 mt-1 w-full">${countOptions(1, 1)}</select>
+                            </label>
+                            <label class="text-[8px] font-black uppercase text-zinc-500">Scritti
+                                <select class="complete-count-written modal-input !py-1.5 mt-1 w-full">${countOptions(1, 1)}</select>
+                            </label>
+                            <label class="text-[8px] font-black uppercase text-zinc-500">Pratici
+                                <select class="complete-count-practical modal-input !py-1.5 mt-1 w-full">${countOptions(0, 0)}</select>
+                            </label>
+                        </div>
+                        ${isReligionSubject(subject) ? `
+                            <p class="mt-2 text-[8px] font-semibold text-zinc-500">Per religione verranno generati giudizi.</p>
+                        ` : `
+                            <div class="mt-2 flex items-center gap-2">
+                                <label class="flex-1 text-[8px] font-black uppercase text-zinc-500">Range voti
+                                    <div class="mt-1 flex items-center gap-1">
+                                        <input type="number" class="complete-min modal-input !py-1.5 w-full text-center" value="4" min="2" max="10">
+                                        <span>-</span>
+                                        <input type="number" class="complete-max modal-input !py-1.5 w-full text-center" value="9" min="2" max="10">
+                                    </div>
+                                </label>
+                            </div>
+                        `}
+                    </div>
+                `).join('')}
+            </div>
+            <p class="text-[9px] text-zinc-500">Le date degli scritti e dei pratici sono condivise dalla classe; quelle orali seguono i giorni in orario.</p>
+            <button type="button" onclick="window.prepareCompleteMassPreview()" class="w-full rounded-xl bg-emerald-700 py-3 text-[10px] font-black uppercase text-white hover:bg-emerald-800">
+                Genera anteprima completa →
+            </button>
+        </div>
+        <div id="complete-mass-step-2" class="hidden space-y-4"></div>
+    `;
+};
+
+window.prepareCompleteMassPreview = async () => {
+    const cls = window.selectedClass;
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const students = (window.allStudents || []).filter(student =>
+        student.classe === cls && getRoleType(student.role) === ROLES.STUDENTE
+    );
+    if (students.length === 0) {
+        alert('Non ci sono studenti nella classe selezionata.');
+        return;
+    }
+
+    const configs = Array.from(document.querySelectorAll('#complete-mass-subject-configs .complete-mass-subject'))
+        .map(card => ({
+            sub: card.dataset.sub,
+            counts: {
+                Orale: Number(card.querySelector('.complete-count-oral').value),
+                Scritto: Number(card.querySelector('.complete-count-written').value),
+                Pratico: Number(card.querySelector('.complete-count-practical').value)
+            },
+            minV: Number(card.querySelector('.complete-min')?.value || 4),
+            maxV: Number(card.querySelector('.complete-max')?.value || 9)
+        }));
+    if (configs.some(config => !Number.isInteger(config.counts.Orale) || config.counts.Orale < 1 || config.counts.Orale > 5
+        || !Number.isInteger(config.counts.Scritto) || config.counts.Scritto < 1 || config.counts.Scritto > 5
+        || !Number.isInteger(config.counts.Pratico) || config.counts.Pratico < 0 || config.counts.Pratico > 5)) {
+        alert('Per ogni materia seleziona da 1 a 5 voti orali e scritti, e da 0 a 5 pratici.');
+        return;
+    }
+    if (configs.some(config => !isReligionSubject(config.sub) &&
+        (!Number.isFinite(config.minV) || !Number.isFinite(config.maxV)
+            || config.minV < 2 || config.minV > 10 || config.maxV < 2 || config.maxV > 10))) {
+        alert('Inserisci intervalli di voti validi tra 2 e 10.');
+        return;
+    }
+
+    const activeConfigs = configs.filter(config =>
+        config.counts.Orale + config.counts.Scritto + config.counts.Pratico > 0
+    );
+    if (activeConfigs.length === 0) {
+        alert('Configura almeno un voto per materia.');
+        return;
+    }
+    const confirmButton = document.getElementById('modal-confirm');
+    confirmButton.classList.remove('hidden');
+    confirmButton.disabled = true;
+    confirmButton.innerText = 'CARICAMENTO ORARI E STORICO...';
+
+    try {
+        await window.loadExamStatus();
+        const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
+        const globalDate = document.getElementById('global-calendar')?.value;
+        let currentMonth = globalDate ? new Date(`${globalDate}T12:00:00`).getMonth() : new Date().getMonth();
+        if (currentMonth === 6 || currentMonth === 7) currentMonth = 8;
+        const monthsByOffset = [];
+        for (let month = currentMonth; monthsByOffset.length < activeConfigs.length + 12; month = (month + 1) % 12) {
+            if (month !== 6 && month !== 7) monthsByOffset.push(month);
+        }
+        const usedFixedDates = new Set();
+        const typeOffset = { Orale: 0, Scritto: 1, Pratico: 2 };
+
+        for (const [subjectIndex, config] of activeConfigs.entries()) {
+            config.teacher = window.getMassGradeTeacher(config.sub, cls);
+            if (!config.teacher.id) throw new Error(`Non è stato possibile identificare il docente di ${config.sub}.`);
+            config.schedule = window.getProfDaysForSubject(config.teacher.id, config.sub, cls);
+            if (!config.schedule.giorni.length) {
+                throw new Error(`Nessuna lezione di ${config.sub} trovata nell'orario della classe ${cls}.`);
+            }
+            config.history = isReligionSubject(config.sub)
+                ? new Map()
+                : await window.loadMassGradeHistory(students, config.sub, ay);
+            config.tests = [];
+
+            for (const type of ['Orale', 'Scritto', 'Pratico']) {
+                for (let voteIndex = 0; voteIndex < config.counts[type]; voteIndex++) {
+                    const monthOffset = subjectIndex + typeOffset[type] + voteIndex;
+                    const month = monthsByOffset[monthOffset];
+                    const test = {
+                        type,
+                        voteIndex,
+                        month,
+                        sharedDate: null,
+                        topic: type === 'Orale' ? 'Interrogazione orale'
+                            : type === 'Scritto' ? 'Verifica scritta' : 'Prova pratica'
+                    };
+                    if (type === 'Orale') {
+                        if (!window.generateRandomValidDateString(month, config.schedule.giorni)) {
+                            throw new Error(`Non ci sono date valide a ${monthNames[month]} per ${config.sub} nei giorni previsti dall'orario.`);
+                        }
+                    } else {
+                        const date = window.generateRandomValidDateString(month, config.schedule.giorni, usedFixedDates);
+                        if (!date) {
+                            throw new Error(`Non ci sono date distinte valide a ${monthNames[month]} per ${config.sub}.`);
+                        }
+                        test.sharedDate = date;
+                        usedFixedDates.add(date);
+                    }
+                    config.tests.push(test);
+                }
+            }
+        }
+
+        const dateControlsHtml = activeConfigs.map(config => config.tests.map(test => {
+            const commonData = `data-sub="${escapeCalendarHtml(config.sub)}" data-type="${test.type}" data-vote-idx="${test.voteIndex}"`;
+            const control = test.type === 'Orale'
+                ? `<select class="complete-month-control modal-input !py-1.5 mt-2"
+                           ${commonData} data-previous-month="${test.month}"
+                           onchange="window.updateCompleteOralMonth(this)">
+                       ${monthNames.map((name, monthIndex) => {
+                           if (monthIndex === 6 || monthIndex === 7) return '';
+                           return `<option value="${monthIndex}" ${monthIndex === test.month ? 'selected' : ''}>${name.toUpperCase()}</option>`;
+                       }).join('')}
+                   </select>`
+                : `<input type="date" class="complete-fixed-date-control modal-input !py-1.5 mt-2"
+                          ${commonData} value="${test.sharedDate}" onchange="window.syncCompleteFixedDate(this)">`;
+            return `
+                <label class="flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white p-3">
+                    <span class="text-[9px] font-black uppercase text-emerald-800">${escapeCalendarHtml(config.sub)} · ${test.type} ${test.voteIndex + 1}</span>
+                    <span class="text-[8px] text-zinc-500">${config.schedule.giorni.map(day => ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'][day]).join(', ')}</span>
+                    ${control}
+                    <input type="text" class="complete-master-topic modal-input !py-1.5 mt-1"
+                           ${commonData} value="${escapeCalendarHtml(test.topic)}" aria-label="Argomento ${escapeCalendarHtml(config.sub)} ${test.type} ${test.voteIndex + 1}">
+                </label>`;
+        }).join('')).join('');
+
+        const previewRows = [];
+        for (const student of students) {
+            for (const config of activeConfigs) {
+                for (const test of config.tests) {
+                    const generated = isReligionSubject(config.sub)
+                        ? window.generateReligionJudgment()
+                        : window.generateMassGrade(config.history.get(student.id), config.minV, config.maxV);
+                    const grade = generated && typeof generated === 'object' ? generated.grade : generated;
+                    const date = test.sharedDate
+                        || window.generateRandomValidDateString(test.month, config.schedule.giorni);
+                    if (!date) {
+                        throw new Error(`Non ci sono date valide per ${config.sub} nel mese selezionato.`);
+                    }
+                    previewRows.push({ student, config, test, grade, date });
+                }
+            }
+        }
+
+        window.completeMassConfigs = activeConfigs;
+        window.completeMassStudents = students;
+        const rowsByStudent = new Map(students.map(student => [student.id, []]));
+        previewRows.forEach(row => rowsByStudent.get(row.student.id).push(row));
+        const studentsHtml = students.map(student => `
+            <div class="mass-row p-3 flex flex-col gap-2" data-sid="${escapeCalendarHtml(student.id)}">
+                <p class="border-b border-stone-200 pb-1 text-[10px] font-black uppercase text-stone-800">${escapeCalendarHtml(student.name)}</p>
+                <div class="grid grid-cols-1 gap-1">
+                    ${rowsByStudent.get(student.id).map(({ config, test, grade, date }) => `
+                        <div class="complete-vote-row grid grid-cols-12 items-center gap-1 rounded-lg border border-zinc-100 bg-zinc-50 p-1.5"
+                             data-sid="${escapeCalendarHtml(student.id)}" data-sub="${escapeCalendarHtml(config.sub)}"
+                             data-type="${test.type}" data-vote-idx="${test.voteIndex}">
+                            <span class="col-span-4 text-[8px] font-black uppercase text-zinc-500">${escapeCalendarHtml(config.sub)} · ${test.type} ${test.voteIndex + 1}</span>
+                            <input type="text" value="${escapeCalendarHtml(grade)}" class="complete-grade col-span-2 w-full rounded-md border border-zinc-200 bg-white p-1 text-center text-[10px] font-black">
+                            <input type="date" value="${date}" class="complete-date col-span-6 w-full rounded-md border border-zinc-200 bg-white p-1 text-[9px]"
+                                   onchange="${test.type === 'Orale' ? '' : 'window.syncCompleteFixedDate(this)'}">
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `).join('');
+
+        const step2 = document.getElementById('complete-mass-step-2');
+        step2.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
+                <button type="button" onclick="window.backToCompleteMassConfig()" class="text-[9px] font-black uppercase text-zinc-500">⬅ Parametri</button>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="window.syncCompleteOralDates()" class="rounded-lg bg-emerald-700 px-3 py-1.5 text-[9px] font-black uppercase text-white">Sincronizza orali 📅</button>
+                    <button type="button" onclick="window.prepareCompleteMassPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
+                </div>
+            </div>
+            <div class="mass-config-card">
+                <p class="mass-config-heading">🗓️ Date e argomenti delle prove</p>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${dateControlsHtml}</div>
+            </div>
+            <div class="mass-students-list">${studentsHtml}</div>
+        `;
+        document.getElementById('complete-mass-step-1').classList.add('hidden');
+        step2.classList.remove('hidden');
+        confirmButton.disabled = false;
+        confirmButton.innerText = 'CONFERMA E REGISTRA TUTTO';
+        confirmButton.onclick = window.submitCompleteMassGrades;
+    } catch (error) {
+        console.error('Errore preparazione generatore completo:', error);
+        alert(error.message || 'Impossibile caricare orari e storico voti. Riprova.');
+        confirmButton.disabled = false;
+        confirmButton.innerText = 'Conferma';
+        confirmButton.classList.add('hidden');
+    }
+};
+
+window.backToCompleteMassConfig = () => {
+    document.getElementById('complete-mass-step-2').classList.add('hidden');
+    document.getElementById('complete-mass-step-1').classList.remove('hidden');
+    const confirmButton = document.getElementById('modal-confirm');
+    confirmButton.classList.add('hidden');
+    confirmButton.disabled = false;
+};
+
+window.syncCompleteFixedDate = input => {
+    const isMaster = input.classList.contains('complete-fixed-date-control');
+    const control = isMaster
+        ? input
+        : Array.from(document.querySelectorAll('.complete-fixed-date-control')).find(item =>
+            item.dataset.sub === input.closest('.complete-vote-row')?.dataset.sub
+            && item.dataset.type === input.closest('.complete-vote-row')?.dataset.type
+            && item.dataset.voteIdx === input.closest('.complete-vote-row')?.dataset.voteIdx
+        );
+    const row = isMaster ? null : input.closest('.complete-vote-row');
+    const subject = control?.dataset.sub || row?.dataset.sub;
+    const type = control?.dataset.type || row?.dataset.type;
+    const voteIndex = control?.dataset.voteIdx || row?.dataset.voteIdx;
+    if (!subject || !type || voteIndex === undefined) return;
+
+    if (row && control) control.value = input.value;
+    document.querySelectorAll('.complete-vote-row').forEach(slot => {
+        if (slot.dataset.sub === subject && slot.dataset.type === type && slot.dataset.voteIdx === voteIndex) {
+            slot.querySelector('.complete-date').value = control?.value || input.value;
+        }
+    });
+};
+
+window.updateCompleteOralMonth = select => {
+    const month = Number(select.value);
+    const testConfig = window.completeMassConfigs
+        ?.find(config => config.sub === select.dataset.sub)
+        ?.tests.find(test => test.type === 'Orale' && String(test.voteIndex) === select.dataset.voteIdx);
+    if (!testConfig || !Number.isInteger(month) || month < 0 || month > 11) return;
+
+    const rows = Array.from(document.querySelectorAll('.complete-vote-row')).filter(row =>
+        row.dataset.sub === select.dataset.sub
+        && row.dataset.type === 'Orale'
+        && row.dataset.voteIdx === select.dataset.voteIdx
+    );
+    const plannedDates = [];
+    for (const row of rows) {
+        const date = window.generateRandomValidDateString(month, testConfig.schedule?.giorni
+            || window.completeMassConfigs.find(config => config.sub === select.dataset.sub).schedule.giorni);
+        if (!date) {
+            alert('Non ci sono date valide nel mese selezionato per i giorni di lezione scelti.');
+            select.value = select.dataset.previousMonth;
+            return;
+        }
+        plannedDates.push({ row, date });
+    }
+    plannedDates.forEach(({ row, date }) => {
+        row.querySelector('.complete-date').value = date;
+    });
+    select.dataset.previousMonth = String(month);
+    const config = window.completeMassConfigs.find(item => item.sub === select.dataset.sub);
+    const test = config?.tests.find(item => item.type === 'Orale' && item.voteIndex === Number(select.dataset.voteIdx));
+    if (test) test.month = month;
+};
+
+window.syncCompleteOralDates = () => {
+    const plans = [];
+    const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
+    for (const config of window.completeMassConfigs || []) {
+        for (const test of config.tests.filter(item => item.type === 'Orale')) {
+            const control = Array.from(document.querySelectorAll('.complete-month-control')).find(item =>
+                item.dataset.sub === config.sub && item.dataset.voteIdx === String(test.voteIndex)
+            );
+            const month = Number(control?.value);
+            const [yearStart] = document.getElementById('current-academic-year').innerText
+                .replace('A.S. ', '').trim().split('/').map(Number);
+            const year = month >= 8 ? yearStart : yearStart + 1;
+            const validDates = [];
+            for (let day = 1; day <= new Date(year, month + 1, 0).getDate(); day++) {
+                const date = new Date(year, month, day, 12);
+                if (config.schedule.giorni.includes(date.getDay()) && !window.isRegistrationBlocked(date)) {
+                    validDates.push(`${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+                }
+            }
+            const rows = Array.from(document.querySelectorAll('.complete-vote-row')).filter(row =>
+                row.dataset.sub === config.sub
+                && row.dataset.type === 'Orale'
+                && row.dataset.voteIdx === String(test.voteIndex)
+            );
+            if (!validDates.length && rows.length) {
+                alert(`Non ci sono date valide a ${monthNames[month]} per ${config.sub}.`);
+                return;
+            }
+            if (!rows.length) continue;
+
+            const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+            const firstDate = rows[0].querySelector('.complete-date').value;
+            const centerDate = firstDate.startsWith(monthPrefix)
+                ? new Date(`${firstDate}T12:00:00`)
+                : new Date(`${validDates[Math.floor(Math.random() * validDates.length)]}T12:00:00`);
+            const daysNeeded = Math.ceil(rows.length / 3.5);
+            const nearbyDates = validDates
+                .sort((a, b) => Math.abs(new Date(`${a}T12:00:00`) - centerDate)
+                    - Math.abs(new Date(`${b}T12:00:00`) - centerDate))
+                .slice(0, Math.min(daysNeeded, validDates.length))
+                .sort();
+            rows.forEach((row, index) => plans.push({
+                input: row.querySelector('.complete-date'),
+                date: nearbyDates[index % nearbyDates.length]
+            }));
+        }
+    }
+    plans.forEach(({ input, date }) => { input.value = date; });
+};
+
+window.submitCompleteMassGrades = async () => {
+    const rows = Array.from(document.querySelectorAll('.complete-vote-row'));
+    if (!rows.length) {
+        alert('Genera prima l’anteprima delle valutazioni.');
+        return;
+    }
+    const button = document.getElementById('modal-confirm');
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const cls = window.selectedClass;
+    const [yearStart, yearEnd] = ay.split('/').map(Number);
+    const entriesByStudent = new Map();
+    const agendaByDate = new Map();
+
+    for (const row of rows) {
+        const student = window.completeMassStudents.find(item => item.id === row.dataset.sid);
+        const config = window.completeMassConfigs.find(item => item.sub === row.dataset.sub);
+        const test = config?.tests.find(item =>
+            item.type === row.dataset.type && String(item.voteIndex) === row.dataset.voteIdx
+        );
+        const grade = row.querySelector('.complete-grade').value.trim();
+        const date = row.querySelector('.complete-date').value;
+        if (!student || !config || !test || !grade || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            alert('Controlla i voti e le date di tutte le righe.');
+            return;
+        }
+
+        const [year, month, day] = date.split('-').map(Number);
+        const dateObject = new Date(year, month - 1, day, 12);
+        if (dateObject.getFullYear() !== year || dateObject.getMonth() !== month - 1 || dateObject.getDate() !== day
+            || (year !== yearStart && year !== yearEnd)) {
+            alert(`La data ${date} non appartiene all'A.S. ${ay} oppure non è valida.`);
+            return;
+        }
+        if (!config.schedule.giorni.includes(dateObject.getDay())) {
+            alert(`${row.dataset.sub.toUpperCase()} non risulta in orario il giorno ${date} per ${student.name}.`);
+            return;
+        }
+        if (window.isRegistrationBlocked(date)) {
+            alert(`La data ${date} per ${student.name} è bloccata nel calendario scolastico.`);
+            return;
+        }
+        if (test.type !== 'Orale') {
+            const masterDate = Array.from(document.querySelectorAll('.complete-fixed-date-control')).find(control =>
+                control.dataset.sub === config.sub
+                && control.dataset.type === test.type
+                && control.dataset.voteIdx === String(test.voteIndex)
+            )?.value;
+            if (masterDate !== date) {
+                alert(`La data di ${test.type.toLowerCase()} per ${config.sub} deve essere uguale per tutta la classe.`);
+                return;
+            }
+        }
+
+        const topic = Array.from(document.querySelectorAll('.complete-master-topic')).find(input =>
+            input.dataset.sub === config.sub
+            && input.dataset.type === test.type
+            && input.dataset.voteIdx === String(test.voteIndex)
+        )?.value.trim() || test.topic;
+        const dateIta = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+        if (!entriesByStudent.has(student.id)) entriesByStudent.set(student.id, []);
+        entriesByStudent.get(student.id).push({
+            id: crypto.randomUUID(),
+            voto: grade,
+            materia: config.sub,
+            data: dateIta,
+            prof: config.teacher.name,
+            profId: config.teacher.id,
+            tipo: test.type,
+            argomento: topic,
+            quad: (month >= 9 || month <= 1) ? 1 : 2,
+            anno: ay,
+            emoji: LISTA_MATERIE[config.sub] || '📚'
+        });
+
+        if (!agendaByDate.has(date)) agendaByDate.set(date, { dailyVotes: [], signatures: new Map() });
+        agendaByDate.get(date).dailyVotes.push({
+            studente: student.name.toUpperCase(),
+            studenteId: student.id,
+            voto: grade,
+            materia: config.sub,
+            tipo: test.type,
+            argomento: topic
+        });
+        const hour = config.schedule.ore[dateObject.getDay()] || '1';
+        const firmaKey = `${config.sub}|${test.type}|${config.teacher.id}`;
+        agendaByDate.get(date).signatures.set(firmaKey, {
+            ora: hour.toString(),
+            tipo: test.type,
+            materia: config.sub.toUpperCase(),
+            argomento: topic,
+            prof: config.teacher.name,
+            profId: config.teacher.id
+        });
+    }
+
+    const voteCount = rows.length;
+    if (!confirm(`Registrare ${voteCount} voti per ${window.completeMassStudents.length} studenti della classe ${cls}?`)) return;
+    button.disabled = true;
+    button.innerText = 'REGISTRAZIONE...';
+    try {
+        for (const [studentId, entries] of entriesByStudent) {
+            await setDoc(window.getRecordDocRef(studentId, ay, 'voti'), {
+                voti: arrayUnion(...entries)
+            }, { merge: true });
+        }
+        for (const [date, updates] of agendaByDate) {
+            await setDoc(window.getAgendaDocRef(cls, date), {
+                daily_voti: arrayUnion(...updates.dailyVotes),
+                firme: arrayUnion(...Array.from(updates.signatures.values()))
+            }, { merge: true });
+        }
+        alert('Registrazione completa: voti orali, scritti e pratici salvati.');
+        window.closeModal();
+        if (document.getElementById('view-registro-classe')?.classList.contains('active-view')) window.renderGlobalClassRegistry();
+        if (document.getElementById('view-tabellone')?.classList.contains('active-view')) window.renderTabelloneGlobale();
+    } catch (error) {
+        console.error('Errore registrazione generatore completo:', error);
+        alert('Errore tecnico durante la registrazione delle valutazioni.');
+        button.disabled = false;
+        button.innerText = 'CONFERMA E REGISTRA TUTTO';
     }
 };
 
