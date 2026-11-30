@@ -6081,9 +6081,14 @@ main {
 
     <!-- Azioni voti docenti -->
     <div id="prof-grade-panel" class="hidden flex flex-wrap items-center justify-between gap-3">
-<button type="button" onclick="window.openModal('voto')" class="inline-flex items-center gap-2 rounded-xl border border-red-200 !bg-white px-4 py-2.5 text-[10px] font-black uppercase text-red-800 shadow-sm transition hover:border-red-400 hover:bg-red-50">
-            <span aria-hidden="true">✏️</span> Registra un voto
-        </button>
+        <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="window.openModal('voto')" class="inline-flex items-center gap-2 rounded-xl border border-red-200 !bg-white px-4 py-2.5 text-[10px] font-black uppercase text-red-800 shadow-sm transition hover:border-red-400 hover:bg-red-50">
+                <span aria-hidden="true">✏️</span> Registra un voto
+            </button>
+            <button type="button" onclick="window.openIndividualOralMultiGradeModal()" class="inline-flex items-center gap-2 rounded-xl border border-blue-200 !bg-white px-4 py-2.5 text-[10px] font-black uppercase text-blue-800 shadow-sm transition hover:border-blue-400 hover:bg-blue-50">
+                <span aria-hidden="true">📚</span> Multi-voto orale
+            </button>
+        </div>
         <div id="admin-reset-container" class="flex items-center"></div>
     </div>
 
@@ -7880,6 +7885,381 @@ function renderVotoTag(v, studentId) {
     } catch (e) {
         console.error("Errore salvataggio:", e);
         alert("Errore tecnico durante il salvataggio.");
+    }
+};
+
+const escapeIndividualOralHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+}[char]));
+
+window.openIndividualOralMultiGradeModal = () => {
+    if (![ROLES.ADMIN, ROLES.PRESIDE, ROLES.VICE_PRESIDE, ROLES.PROF].includes(window.userRole)) {
+        alert('Non hai i permessi per registrare voti.');
+        return;
+    }
+
+    const student = window.allStudents.find(item => item.id === window.selectedStudentId);
+    if (!student || getRoleType(student.role) !== ROLES.STUDENTE) {
+        alert('Seleziona prima uno studente.');
+        return;
+    }
+    const cls = student.classe || window.selectedClass;
+    if (!cls || cls === 'ALL' || !CLASSI_VALIDE.includes(cls)) {
+        alert('Seleziona uno studente appartenente a una classe valida.');
+        return;
+    }
+
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const annualSubjects = window.getAnnualClassSubjects(cls, ay);
+    const userSubjects = (window.currentUserData?.materie || []).map(subject => subject.toLowerCase().trim());
+    const isManagement = [ROLES.ADMIN, ROLES.PRESIDE, ROLES.VICE_PRESIDE].includes(window.userRole);
+    const availableSubjects = annualSubjects.length > 0
+        ? (isManagement ? annualSubjects : annualSubjects.filter(subject => userSubjects.includes(subject.toLowerCase().trim())))
+        : (isManagement ? Object.keys(LISTA_MATERIE) : userSubjects);
+
+    if (availableSubjects.length === 0) {
+        alert(`Non risultano materie assegnate per la classe ${cls} nell'A.S. ${ay}.`);
+        return;
+    }
+
+    window.individualOralStudent = { id: student.id, name: student.name, classId: cls, academicYear: ay };
+    window.individualOralConfigs = [];
+    window.individualOralRows = [];
+    const overlay = document.getElementById('modal-overlay');
+    const confirmButton = document.getElementById('modal-confirm');
+    document.getElementById('modal-title').innerText = 'Multi-voto orale · Singolo studente';
+    confirmButton.disabled = false;
+    confirmButton.classList.add('hidden');
+    overlay.classList.add('quick-mass-grades-modal');
+    overlay.classList.replace('hidden', 'flex');
+    document.getElementById('modal-body').innerHTML = `
+        <div id="individual-oral-step-1" class="space-y-4">
+            <div class="agenda-form-intro">
+                <span class="agenda-form-icon">📚</span>
+                <div>
+                    <p class="text-[10px] font-black uppercase text-blue-700">Interrogazioni orali · ${escapeIndividualOralHtml(student.name)}</p>
+                    <p class="text-xs text-zinc-500">Scegli le materie e quanti voti generare per ciascuna (da 1 a 5).</p>
+                </div>
+            </div>
+            <div class="space-y-2 max-h-[50vh] overflow-y-auto" id="individual-oral-subjects">
+                ${availableSubjects.map(subject => `
+                    <div class="individual-oral-subject-card grid grid-cols-12 items-center gap-2 rounded-xl border border-zinc-200 bg-white p-3" data-sub="${escapeIndividualOralHtml(subject.toLowerCase().trim())}">
+                        <label class="col-span-5 flex items-center gap-2 text-[10px] font-black uppercase text-zinc-700">
+                            <input type="checkbox" class="individual-oral-subject-check accent-blue-600" onchange="window.updateIndividualOralSubjectSelection()">
+                            <span>${escapeIndividualOralHtml(subject)}</span>
+                        </label>
+                        <select class="individual-oral-count modal-input !py-1.5 col-span-2" disabled aria-label="Numero di voti per ${escapeIndividualOralHtml(subject)}">
+                            ${[1, 2, 3, 4, 5].map(count => `<option value="${count}">${count}</option>`).join('')}
+                        </select>
+                        <input type="number" class="individual-oral-min modal-input !py-1.5 col-span-2 text-center" value="4" min="2" max="10" disabled aria-label="Voto minimo per ${escapeIndividualOralHtml(subject)}">
+                        <input type="number" class="individual-oral-max modal-input !py-1.5 col-span-2 text-center" value="9" min="2" max="10" disabled aria-label="Voto massimo per ${escapeIndividualOralHtml(subject)}">
+                    </div>
+                `).join('')}
+            </div>
+            <p class="text-[9px] text-zinc-500">Le date saranno casuali nei giorni di lezione della materia. Nessuna firma verrà creata.</p>
+            <button type="button" onclick="window.prepareIndividualOralMultiGrades()" class="w-full rounded-xl bg-blue-700 py-3 text-[10px] font-black uppercase text-white hover:bg-blue-800">Genera anteprima →</button>
+        </div>
+        <div id="individual-oral-step-2" class="hidden space-y-4"></div>
+    `;
+    window.updateIndividualOralSubjectSelection();
+};
+
+window.updateIndividualOralSubjectSelection = () => {
+    document.querySelectorAll('.individual-oral-subject-card').forEach(card => {
+        const checked = card.querySelector('.individual-oral-subject-check').checked;
+        card.querySelector('.individual-oral-count').disabled = !checked;
+        card.querySelector('.individual-oral-min').disabled = !checked;
+        card.querySelector('.individual-oral-max').disabled = !checked;
+    });
+};
+
+window.prepareIndividualOralMultiGrades = async () => {
+    const selectedCards = Array.from(document.querySelectorAll('.individual-oral-subject-card'))
+        .filter(card => card.querySelector('.individual-oral-subject-check').checked);
+    if (selectedCards.length === 0) {
+        alert('Seleziona almeno una materia.');
+        return;
+    }
+    if (selectedCards.length > 5) {
+        alert('Puoi selezionare al massimo 5 materie alla volta.');
+        return;
+    }
+
+    const configs = selectedCards.map(card => ({
+        sub: card.dataset.sub,
+        voteCount: Number(card.querySelector('.individual-oral-count').value),
+        minV: Number(card.querySelector('.individual-oral-min').value),
+        maxV: Number(card.querySelector('.individual-oral-max').value)
+    }));
+    if (configs.some(config => !Number.isInteger(config.voteCount) || config.voteCount < 1 || config.voteCount > 5
+        || !Number.isFinite(config.minV) || !Number.isFinite(config.maxV)
+        || config.minV < 2 || config.minV > 10 || config.maxV < 2 || config.maxV > 10)) {
+        alert('Controlla il numero dei voti e gli intervalli: voti da 1 a 5 e range compresi tra 2 e 10.');
+        return;
+    }
+
+    const prepareButton = document.querySelector('#individual-oral-step-1 button');
+    if (prepareButton) {
+        prepareButton.disabled = true;
+        prepareButton.innerText = 'CARICAMENTO ORARI E STORICO...';
+    }
+
+    try {
+        const ay = window.individualOralStudent.academicYear;
+        const cls = window.individualOralStudent.classId;
+        const yearKey = ay.replace('/', '-');
+        let classConfig = window.classConfigsCache[cls] || {};
+        if (!classConfig.orariPerAnno?.[yearKey]) {
+            const metadataRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'class_metadata', cls);
+            const metadataSnap = await getDoc(metadataRef);
+            const metadata = metadataSnap.exists() ? metadataSnap.data() : {};
+            classConfig = {
+                ...classConfig,
+                ...metadata,
+                orariPerAnno: metadata.orariPerAnno || classConfig.orariPerAnno || {}
+            };
+            window.classConfigsCache[cls] = classConfig;
+        }
+
+        for (const config of configs) {
+            config.teacher = window.getMassGradeTeacher(config.sub, cls);
+            if (!config.teacher.id) throw new Error(`Non è stato possibile identificare il docente di ${config.sub}.`);
+            config.schedule = window.getProfDaysForSubject(config.teacher.id, config.sub, cls);
+            if (!config.schedule.giorni.length) {
+                throw new Error(`Nessuna lezione di ${config.sub} trovata nell'orario della classe ${cls}.`);
+            }
+            const history = await window.loadMassGradeHistory(
+                [window.individualOralStudent],
+                config.sub,
+                ay
+            );
+            config.history = history.get(window.individualOralStudent.id) || [];
+        }
+
+        window.individualOralConfigs = configs;
+        const maxVotes = Math.max(...configs.map(config => config.voteCount));
+        const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
+        const globalDate = document.getElementById('global-calendar')?.value;
+        let firstMonth = globalDate ? new Date(`${globalDate}T12:00:00`).getMonth() : new Date().getMonth();
+        if (firstMonth === 6 || firstMonth === 7) firstMonth = 8;
+        const voteMonths = [];
+        let nextMonth = firstMonth;
+        for (let index = 0; index < maxVotes; index++) {
+            while (nextMonth === 6 || nextMonth === 7) nextMonth = (nextMonth + 1) % 12;
+            voteMonths.push(nextMonth);
+            nextMonth = (nextMonth + 1) % 12;
+        }
+
+        const step1 = document.getElementById('individual-oral-step-1');
+        const step2 = document.getElementById('individual-oral-step-2');
+        step1.classList.add('hidden');
+        step2.classList.remove('hidden');
+        step2.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+                <button type="button" onclick="window.backToIndividualOralConfig()" class="text-[9px] font-black uppercase text-zinc-500">⬅ Configurazione</button>
+                <button type="button" onclick="window.regenerateIndividualOralMultiGrades()" class="text-[9px] font-black uppercase text-blue-700">Rigenera tutto 🎲</button>
+            </div>
+            <div class="rounded-xl border border-blue-100 bg-blue-50 p-3">
+                <p class="mb-2 text-[9px] font-black uppercase text-blue-800">Mesi globali per numero di voto</p>
+                <div class="grid grid-cols-2 gap-2">
+                    ${voteMonths.map((month, index) => `
+                        <label class="flex items-center gap-2 text-[9px] font-bold text-zinc-600">
+                            Voto ${index + 1}
+                            <select class="individual-oral-month modal-input !py-1.5" data-vote-idx="${index}" data-previous-month="${month}"
+                                    onchange="window.updateIndividualOralVoteMonth(${index}, this.value)">
+                                ${monthNames.map((name, monthIndex) => {
+                                    if (monthIndex === 6 || monthIndex === 7) return '';
+                                    return `<option value="${monthIndex}" ${monthIndex === month ? 'selected' : ''}>${name.toUpperCase()}</option>`;
+                                }).join('')}
+                            </select>
+                        </label>
+                    `).join('')}
+                </div>
+            </div>
+            <div id="individual-oral-vote-rows" class="space-y-2 max-h-[48vh] overflow-y-auto"></div>
+        `;
+
+        const confirmButton = document.getElementById('modal-confirm');
+        confirmButton.classList.remove('hidden');
+        confirmButton.disabled = false;
+        confirmButton.innerText = 'REGISTRA VOTI ORALI';
+        confirmButton.onclick = window.submitIndividualOralMultiGrades;
+        window.generateIndividualOralMultiPreview();
+    } catch (error) {
+        console.error('Errore preparazione multi-voto orale:', error);
+        alert(error.message || 'Impossibile caricare orari e storico voti.');
+        if (prepareButton) {
+            prepareButton.disabled = false;
+            prepareButton.innerText = 'Genera anteprima →';
+        }
+    }
+};
+
+window.backToIndividualOralConfig = () => {
+    document.getElementById('individual-oral-step-2').classList.add('hidden');
+    document.getElementById('individual-oral-step-1').classList.remove('hidden');
+    const confirmButton = document.getElementById('modal-confirm');
+    confirmButton.classList.add('hidden');
+    confirmButton.disabled = false;
+};
+
+window.generateIndividualOralMultiPreview = () => {
+    const monthControls = Array.from(document.querySelectorAll('.individual-oral-month'));
+    const months = monthControls.map(control => Number(control.value));
+    const rows = [];
+    for (const config of window.individualOralConfigs) {
+        for (let voteIndex = 0; voteIndex < config.voteCount; voteIndex++) {
+            const date = window.generateRandomValidDateString(months[voteIndex], config.schedule.giorni);
+            if (!date) {
+                alert(`Non ci sono date valide per ${config.sub} nel mese selezionato e nei giorni previsti dall'orario.`);
+                return false;
+            }
+            const generated = window.generateMassGrade(config.history, config.minV, config.maxV);
+            rows.push({
+                sub: config.sub,
+                voteIndex,
+                teacher: config.teacher,
+                schedule: config.schedule,
+                grade: generated && typeof generated === 'object' ? generated.grade : generated,
+                date,
+                topic: 'Interrogazione orale'
+            });
+        }
+    }
+    window.individualOralRows = rows;
+    document.getElementById('individual-oral-vote-rows').innerHTML = rows.map((row, index) => `
+        <div class="rounded-xl border border-zinc-200 bg-white p-3" data-individual-oral-row="${index}">
+            <p class="mb-2 text-[9px] font-black uppercase text-blue-800">${escapeIndividualOralHtml(row.sub)} · Voto ${row.voteIndex + 1}</p>
+            <div class="grid grid-cols-2 gap-2">
+                <input type="text" class="individual-oral-grade modal-input !py-1.5" value="${escapeIndividualOralHtml(row.grade)}" aria-label="Voto ${row.voteIndex + 1} ${escapeIndividualOralHtml(row.sub)}">
+                <input type="date" class="individual-oral-date modal-input !py-1.5" value="${row.date}" aria-label="Data ${row.voteIndex + 1} ${escapeIndividualOralHtml(row.sub)}">
+                <input type="text" class="individual-oral-topic modal-input !py-1.5 col-span-2" value="${escapeIndividualOralHtml(row.topic)}" aria-label="Argomento ${row.voteIndex + 1} ${escapeIndividualOralHtml(row.sub)}">
+            </div>
+        </div>
+    `).join('');
+    return true;
+};
+
+window.regenerateIndividualOralMultiGrades = () => {
+    window.generateIndividualOralMultiPreview();
+};
+
+window.updateIndividualOralVoteMonth = (voteIndex, monthValue) => {
+    const month = Number(monthValue);
+    const control = document.querySelector(`.individual-oral-month[data-vote-idx="${voteIndex}"]`);
+    const configRows = window.individualOralRows
+        .map((row, index) => ({ row, index }))
+        .filter(item => item.row.voteIndex === voteIndex);
+    const plannedDates = [];
+    for (const { row, index } of configRows) {
+        const config = window.individualOralConfigs.find(item => item.sub === row.sub);
+        const date = window.generateRandomValidDateString(month, config.schedule.giorni);
+        if (!date) {
+            alert(`Non ci sono date valide nel mese selezionato per ${row.sub} nei giorni previsti dall'orario.`);
+            control.value = control.dataset.previousMonth;
+            return;
+        }
+        plannedDates.push({ index, date });
+    }
+    plannedDates.forEach(({ index, date }) => {
+        window.individualOralRows[index].date = date;
+        document.querySelector(`[data-individual-oral-row="${index}"] .individual-oral-date`).value = date;
+    });
+    control.dataset.previousMonth = String(month);
+};
+
+window.submitIndividualOralMultiGrades = async () => {
+    const student = window.individualOralStudent;
+    if (!student || !window.individualOralRows.length) {
+        alert('Genera prima l’anteprima dei voti orali.');
+        return;
+    }
+    const confirmButton = document.getElementById('modal-confirm');
+    const rowElements = Array.from(document.querySelectorAll('[data-individual-oral-row]'));
+    const [portalStartYear, portalEndYear] = student.academicYear.split('/').map(Number);
+    const entries = [];
+    const agendaByDate = new Map();
+
+    for (const [index, element] of rowElements.entries()) {
+        const row = window.individualOralRows[index];
+        const grade = element.querySelector('.individual-oral-grade').value.trim();
+        const date = element.querySelector('.individual-oral-date').value;
+        const topic = element.querySelector('.individual-oral-topic').value.trim() || 'Interrogazione orale';
+        if (!grade || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            alert('Completa tutti i voti e le date prima di registrare.');
+            return;
+        }
+        const [year, month, day] = date.split('-').map(Number);
+        const dateObject = new Date(year, month - 1, day, 12);
+        if (dateObject.getFullYear() !== year || dateObject.getMonth() !== month - 1 || dateObject.getDate() !== day) {
+            alert(`La data ${date} non è valida.`);
+            return;
+        }
+        if (year !== portalStartYear && year !== portalEndYear) {
+            alert(`La data ${date} non appartiene all'A.S. ${student.academicYear}.`);
+            return;
+        }
+        if (!row.schedule.giorni.includes(dateObject.getDay())) {
+            alert(`La data ${date} non è un giorno di lezione di ${row.sub}.`);
+            return;
+        }
+        if (window.isRegistrationBlocked(date)) {
+            alert(`La data ${date} è una festività o una sospensione didattica.`);
+            return;
+        }
+
+        const dateIta = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+        entries.push({
+            id: crypto.randomUUID(),
+            voto: grade,
+            materia: row.sub,
+            data: dateIta,
+            prof: row.teacher.name,
+            profId: row.teacher.id,
+            tipo: 'Orale',
+            argomento: topic,
+            quad: (month >= 9 || month <= 1) ? 1 : 2,
+            anno: student.academicYear,
+            nonValutato: false,
+            emoji: LISTA_MATERIE[row.sub] || '📝'
+        });
+        if (!agendaByDate.has(date)) agendaByDate.set(date, []);
+        agendaByDate.get(date).push({
+            studente: student.name,
+            studenteId: student.id,
+            voto: grade,
+            materia: row.sub,
+            tipo: 'Orale',
+            argomento: topic
+        });
+    }
+
+    if (!confirm(`Registrare ${entries.length} voti orali per ${student.name}?`)) return;
+    confirmButton.disabled = true;
+    confirmButton.innerText = 'REGISTRAZIONE...';
+    try {
+        const recordRef = window.getRecordDocRef(student.id, student.academicYear, 'voti');
+        await setDoc(recordRef, { voti: arrayUnion(...entries) }, { merge: true });
+
+        for (const [date, dailyVotes] of agendaByDate) {
+            const agendaRef = window.getAgendaDocRef(student.classId, date);
+            await setDoc(agendaRef, { daily_voti: arrayUnion(...dailyVotes) }, { merge: true });
+        }
+
+        window.closeModal();
+        alert('Voti orali registrati. Nessuna firma automatica è stata aggiunta.');
+        loadStudentRecords(student.id);
+        if (document.getElementById('view-registro-classe')?.classList.contains('active-view')) window.renderGlobalClassRegistry();
+        if (document.getElementById('view-tabellone')?.classList.contains('active-view')) window.renderTabelloneGlobale();
+    } catch (error) {
+        console.error('Errore registrazione multi-voto orale:', error);
+        alert('Errore tecnico durante la registrazione dei voti orali.');
+        confirmButton.disabled = false;
+        confirmButton.innerText = 'REGISTRA VOTI ORALI';
     }
 };
 
