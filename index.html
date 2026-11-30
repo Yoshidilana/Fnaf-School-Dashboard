@@ -14794,7 +14794,7 @@ return `
     `;
 
     // 2. Prepariamo l'header dello Step 2 con il tasto INDIETRO
-    const isScritto = type === 'Scritto'; 
+    const isOrale = type === 'Orale';
 
     const step2Header = `
         <div class="flex justify-between items-center mb-4">
@@ -14803,10 +14803,9 @@ return `
             </button>
             <p class="text-[9px] text-stone-500 font-black uppercase">05 · Revisione individuale</p>
             <div class="flex items-center gap-2">
-                <!-- MODIFICATO: Il pulsante compare se NON è scritto (quindi per Orale e Pratico) -->
-                ${!isScritto ? `
+                ${isOrale ? `
                     <button onclick="window.syncMassOralDates()" class="text-[8px] text-blue-700 font-bold uppercase hover:text-blue-800 whitespace-nowrap">
-                        Sincronizza date (${type}) 📅
+                        Sincronizza date orali 📅
                     </button>` : '' 
                 }
                 <button onclick="window.prepareMassGradesList()" class="text-[8px] text-red-600 font-bold uppercase hover:text-red-700 whitespace-nowrap">Rigenera tutto 🎲</button>
@@ -14849,18 +14848,18 @@ window.regenMassSlotDatesByMonth = (voteIndex, newMonth) => {
 
 window.syncMassOralDates = () => {
     const type = document.getElementById('quick-mass-type')?.value;
-    // Blocca solo se è Scritto. Orale e Pratico ora vengono sincronizzati.
-    if (type === 'Scritto') return; 
+    if (type !== 'Orale') return;
 
     const checkedBoxes = document.querySelectorAll('input[name="mass-days"]:checked');
     const validWeekdays = Array.from(checkedBoxes).map(cb => parseInt(cb.value, 10));
-    
     if (validWeekdays.length === 0) {
         alert('Seleziona almeno un giorno di lezione.');
         return;
     }
 
-    // Troviamo tutti gli slot (Voto 1, Voto 2...)
+    const academicYear = document.getElementById('current-academic-year').innerText
+        .replace('A.S. ', '').trim();
+    const yearStart = parseInt(academicYear.split('/')[0], 10);
     const slotsByVote = new Map();
     document.querySelectorAll('.mass-slot').forEach(slot => {
         const voteIndex = slot.dataset.voteIdx;
@@ -14868,49 +14867,53 @@ window.syncMassOralDates = () => {
         slotsByVote.get(voteIndex).push(slot);
     });
 
+    const plannedDates = [];
     for (const [voteIndex, slots] of slotsByVote) {
-        // Recuperiamo la DATA CENTRALE impostata nel master control
-        const masterDateInput = Array.from(document.querySelectorAll('.mass-master-control'))
-                                     .find(control => control.dataset.voteIdx === voteIndex);
-        
-        if (!masterDateInput || !masterDateInput.value) continue;
-        
-        const centerDate = new Date(masterDateInput.value);
-        const candidates = [];
-        const studentsPerDay = 3.5; 
-        const daysNeeded = Math.ceil(slots.length / studentsPerDay);
-
-        // Cerchiamo i giorni validi espandendoci dalla data centrale (max 30 giorni di raggio)
-        let offset = 0;
-        while (candidates.length < daysNeeded && offset < 30) {
-            // Controlla il giorno corrente, poi +1, poi -1, poi +2, poi -2...
-            const offsetsToCheck = offset === 0 ? [0] : [offset, -offset];
-            
-            for (let off of offsetsToCheck) {
-                const d = new Date(centerDate);
-                d.setDate(d.getDate() + off);
-                const dStr = d.toISOString().split('T')[0];
-                
-                if (d.getDay() !== 0 && validWeekdays.includes(d.getDay()) && !window.isRegistrationBlocked(dStr)) {
-                    if (!candidates.includes(dStr)) candidates.push(dStr);
-                }
-            }
-            offset++;
-            if (candidates.length >= daysNeeded) break;
+        const monthControl = Array.from(document.querySelectorAll('.mass-master-control'))
+            .find(control => control.dataset.voteIdx === voteIndex);
+        const month = Number(monthControl?.value);
+        if (!Number.isInteger(month) || month < 0 || month > 11) {
+            alert('Seleziona un mese valido per ogni interrogazione orale.');
+            return;
         }
 
-        candidates.sort(); // Mettiamo le date in ordine cronologico
+        const year = month >= 8 ? yearStart : yearStart + 1;
+        const candidates = [];
+        for (let day = 1; day <= new Date(year, month + 1, 0).getDate(); day++) {
+            const date = new Date(year, month, day, 12);
+            if (validWeekdays.includes(date.getDay()) && !window.isRegistrationBlocked(date)) {
+                candidates.push(`${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+            }
+        }
+        if (candidates.length === 0) {
+            alert('Non ci sono date valide nel mese selezionato e nei giorni di lezione scelti.');
+            return;
+        }
+
+        const firstSlotDate = slots[0].querySelector('.mass-date')?.value;
+        const centerDate = firstSlotDate && firstSlotDate.startsWith(`${year}-${String(month + 1).padStart(2, '0')}-`)
+            ? new Date(`${firstSlotDate}T12:00:00`)
+            : new Date(`${candidates[Math.floor(Math.random() * candidates.length)]}T12:00:00`);
+        const daysNeeded = Math.ceil(slots.length / 3.5);
+        const nearbyDates = candidates
+            .sort((a, b) => Math.abs(new Date(`${a}T12:00:00`) - centerDate)
+                - Math.abs(new Date(`${b}T12:00:00`) - centerDate))
+            .slice(0, Math.min(daysNeeded, candidates.length))
+            .sort();
 
         slots.forEach((slot, index) => {
             const dateInput = slot.querySelector('.mass-date');
             if (dateInput) {
-                // Distribuisce gli studenti ciclicamente sulle date trovate
-                dateInput.value = candidates[index % candidates.length];
-                dateInput.style.backgroundColor = '#dbeafe';
-                setTimeout(() => dateInput.style.backgroundColor = '', 600);
+                plannedDates.push({ dateInput, date: nearbyDates[index % nearbyDates.length] });
             }
         });
     }
+
+    plannedDates.forEach(({ dateInput, date }) => {
+        dateInput.value = date;
+        dateInput.style.backgroundColor = '#dbeafe';
+        setTimeout(() => dateInput.style.backgroundColor = '', 600);
+    });
 };
 
 // --- AGGIORNO LA DATA UNICA PER GLI SCRITTI/PRATICI ---
