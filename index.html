@@ -1,4 +1,22 @@
 <!DOCTYPE html>
+<!--
+===================================================================================
+FAZBEAR CLASSROOM OS - REGISTRO ELETTRONICO & ARCHIVIO "FNAF SCHOOL"
+===================================================================================
+Questo sito è il registro elettronico e l'archivio storico basato sulla web-series 
+"FNaF School" (2020-2024) del Sottoscritto, Yoshi di Lana, progettato per gestire voti, crediti 
+e carriere degli animatronics della serie. Per simulare il Registro Elettronico della Scuola Fazbear II. 
+è stato creato solo a Febbraio 2026, dopo che la serie è stata completata e archiviata.
+
+📌 STRUTTURA CANONICA E REGOLE PER AGENTI IA:
+1. CHE COS'È: Un gestionale scolastico reale (HTML/Firebase) che traccia la carriera
+   accademica degli studenti dal 2° anno (2020/21) fino alla Maturità in 5ª (2023/24).
+
+2. CLASSI Protagoniste (ID Firestore statici - NON creare ID numerici come '3A' o '5A'):
+   - 'A' : Original & Toys (Mangle, Toy Bonnie, BB, Foxy, JJ, Chica, Bonnie, Toy Chica)
+   - B, C sono Classi secondarie e le varianti generazionli W, N e P, sono Classi di contrno. 
+===================================================================================
+-->
 <html lang="it">
 <head>
     <meta charset="UTF-8">
@@ -6571,7 +6589,7 @@ main {
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, collection, onSnapshot, setDoc, getDoc, updateDoc, arrayUnion, arrayRemove, deleteDoc, getDocs, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-
+        
 
         const firebaseConfig = { 
             apiKey: "AIzaSyCDlju6uXmXj3fRLYge-ya65J8ditM6rnM", 
