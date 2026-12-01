@@ -6700,7 +6700,7 @@ const oggi = new Date();
 const dataLocale = oggi.toLocaleDateString('en-CA'); // Restituisce AAAA-MM-GG correttamente
 inputCal.value = dataLocale;
 
-window.updateDateContext = async (newDate) => { // Aggiunto async
+window.updateDateContext = async (newDate) => {
     const allCalendars = document.querySelectorAll('.shared-calendar, #global-calendar');
     
     // CORREZIONE: Se non c'è una nuova data, usa quella locale e non ISO
@@ -6712,14 +6712,24 @@ window.updateDateContext = async (newDate) => { // Aggiunto async
     // 1. Sincronizza tutti gli input data
     allCalendars.forEach(cal => { if(cal.value !== dateValue) cal.value = dateValue; });
 
-    // IMPORTANTE: Per evitare che l'oggetto Date sballi di un giorno 
-    // a causa dell'ora, forziamo la lettura come data locale
+    // Parsing data locale
     const [year, monthNum, day] = dateValue.split('-').map(Number);
-    const date = new Date(year, monthNum - 1, day); 
-    
+    const date = new Date(year, monthNum - 1, day);
     const month = date.getMonth() + 1;
     const yearFull = date.getFullYear();
+
+    // CALCOLO ANNO SCOLASTICO ATTUALE
     const ay = month >= 9 ? `${yearFull}/${yearFull + 1}` : `${yearFull - 1}/${yearFull}`;
+
+    // --- 🛡️ LOGICA RESET CACHE (PUNTO DI INSERIMENTO) ---
+    // Se l'anno scolastico è cambiato rispetto all'ultima volta, svuota la RAM
+    if (window.currentYearContext !== ay) {
+        console.log(`[SYSTEM] Cambio A.S. rilevato (${ay}). Reset Cache Voti in corso...`);
+        window.votiCacheMassiva = {}; // Svuota lo storico voti per evitare medie sbagliate
+        window.currentYearContext = ay; // Memorizza il nuovo anno
+    }
+    // ---------------------------------------------------
+
     const quickYearFilter = document.getElementById('quick-year-filter');
     const quickMonthFilter = document.getElementById('quick-month-filter');
     if (quickYearFilter) quickYearFilter.value = yearFull;
@@ -6728,7 +6738,6 @@ window.updateDateContext = async (newDate) => { // Aggiunto async
     // 2. Aggiornamento Display e Etichette
     const topDisplay = document.getElementById('current-date-display');
     if (topDisplay) {
-        // 'it-IT' con opzioni per il formato GIO 23 APR
         const opzioni = { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric'};
         topDisplay.innerText = date.toLocaleDateString('it-IT', opzioni).toUpperCase();
     }
@@ -6739,7 +6748,7 @@ window.updateDateContext = async (newDate) => { // Aggiunto async
     const piElem = document.getElementById('period-indicator');
     if (piElem) piElem.innerText = (month >= 9 || month <= 1) ? "1° Quadrimestre" : "2° Quadrimestre";
 
-    // --- NUOVA LOGICA: Caricamento Calendario Scolastico ---
+    // --- Caricamento Calendario Scolastico ---
     const ayDocId = ay.replace('/', '_');
     const calRef = doc(db, 'artifacts', APP_ID, 'public', 'data', 'school_calendars', ayDocId);
     
@@ -6748,64 +6757,43 @@ window.updateDateContext = async (newDate) => { // Aggiunto async
         if (calSnap.exists()) {
             window.schoolCalendarData = calSnap.data();
             window.blockedDates = window.schoolCalendarData.blocked_dates || [];
-            console.log(`📅 Calendario ${ay} caricato: ${window.blockedDates.length} giorni festivi rilevati.`);
+            console.log(`📅 Calendario ${ay} caricato: ${window.blockedDates.length} giorni festivi.`);
         } else {
             window.schoolCalendarData = {};
-            window.blockedDates = []; // Reset se non esiste il documento
+            window.blockedDates = [];
         }
     } catch (e) {
         console.error("Errore caricamento calendario:", e);
     }
 
-    // PEZZO MANCANTE 1: Pagelle
+    // Pagelle
     const pagellaAyElem = document.getElementById('pagella-anno-scolastico');
     if (pagellaAyElem) pagellaAyElem.innerText = `${ay}`;
 
     // 3. Refresh Dati Classe e Registro
-// Chiamiamo handleClassChange solo se abbiamo una classe selezionata o se l'utente è uno studente
-if (window.selectedClass || (window.userRole === 'studente' && window.currentUserData?.classe)) {
-    window.handleClassChange();
-
-    if (window.loadAttendance && window.selectedClass && window.selectedClass !== 'ALL') {
-        window.loadAttendance(window.selectedClass, dateValue);
-    }
-}
-
-    // Refresh dell'Orario se la vista è attiva
-    if (document.getElementById('view-orario')?.classList.contains('active-view')) {
-        window.loadOrarioLezioni();
+    if (window.selectedClass || (window.userRole === 'studente' && window.currentUserData?.classe)) {
+        window.handleClassChange();
+        if (window.loadAttendance && window.selectedClass && window.selectedClass !== 'ALL') {
+            window.loadAttendance(window.selectedClass, dateValue);
+        }
     }
 
-	  // AGGIUNTA: Refresh del Registro Voti Globale se la vista è attiva
-    if (document.getElementById('view-registro-classe')?.classList.contains('active-view')) {
-        window.renderGlobalClassRegistry();
-    }
-	        if (document.getElementById('view-tabellone')?.classList.contains('active-view')) {
-        window.renderTabelloneGlobale();
-    }
-
-    if (document.getElementById('view-scrutinio')?.classList.contains('active-view')) {
-    window.renderScrutinioFinale();
-}
-
-	if (document.getElementById('view-presenze-studente')?.classList.contains('active-view')) {
-    window.loadStudentAttendanceHistory();
-}
-	
+    // Refresh viste attive
+    if (document.getElementById('view-orario')?.classList.contains('active-view')) window.loadOrarioLezioni();
+    if (document.getElementById('view-registro-classe')?.classList.contains('active-view')) window.renderGlobalClassRegistry();
+    if (document.getElementById('view-tabellone')?.classList.contains('active-view')) window.renderTabelloneGlobale();
+    if (document.getElementById('view-scrutinio')?.classList.contains('active-view')) window.renderScrutinioFinale();
+    if (document.getElementById('view-presenze-studente')?.classList.contains('active-view')) window.loadStudentAttendanceHistory();
+    
     if (window.selectedStudentId) loadStudentRecords(window.selectedStudentId);
     if (typeof loadBacheca === "function") loadBacheca();
 
-    // 4. Refresh Profili (Sia personale che target)
-    if (document.getElementById('view-profilo')?.classList.contains('active-view')) {
-        window.apriProfiloPersonale();
-    }
+    // 4. Refresh Profili
+    if (document.getElementById('view-profilo')?.classList.contains('active-view')) window.apriProfiloPersonale();
     
-    // PEZZO MANCANTE 2: Profilo dello studente selezionato (Target)
     const viewProfiloTarget = document.getElementById('view-profilo-target');
-    if (viewProfiloTarget?.classList.contains('active-view')) {
-        if (window.selectedStudentId) {
-            window.selectAndGoToProfile(window.selectedStudentId);
-        }
+    if (viewProfiloTarget?.classList.contains('active-view') && window.selectedStudentId) {
+        window.selectAndGoToProfile(window.selectedStudentId);
     }
 };
 
@@ -12705,47 +12693,57 @@ window.getAnnualClassSubjects = (cls, academicYear) => {
 
 window.loadExamStatus = async () => {
     const cls = window.selectedClass;
-    // AGGIUNTO .replace('/', '-') per combaciare perfettamente con la chiave di orariPerAnno!
     const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim().replace('/', '-');
     
     if (!cls || cls === 'ALL') return;
 
+    // --- NUOVO CONTROLLO CACHE ---
+    // Se abbiamo già startYear e le mappe per questa classe, non scaricare nulla!
+    if (window.classConfigsCache[cls] && window.classConfigsCache[cls].startYear !== undefined) {
+        console.log(`[CACHE] Metadati classe ${cls} già presenti. Uso memoria locale.`);
+        applicaDatiEsamiUI(cls, ay, window.classConfigsCache[cls]);
+        return; 
+    }
+
+    console.log(`[DB] Scarico metadati classe ${cls}...`);
     const ref = doc(db, 'artifacts', APP_ID, 'public', 'data', 'class_metadata', cls);
     const snap = await getDoc(ref);
     
-    let startYear = null;
-    let materiePerAnno = {};
-    let orariPerAnno = {}; // <--- AGGIUNTO
-    
+    let config = {
+        startYear: null,
+        materiePerAnno: {},
+        orariPerAnno: {}
+    };
+
     if (snap.exists()) {
         const d = snap.data();
-        startYear = d.startYear || null;
-        materiePerAnno = d.materiePerAnno || {};
-        orariPerAnno = d.orariPerAnno || {}; // <--- AGGIUNTO
+        config.startYear = d.startYear || null;
+        config.materiePerAnno = d.materiePerAnno || {};
+        config.orariPerAnno = d.orariPerAnno || {};
     }
 
-    // Manteniamo tutto nella cache senza perdere orariPerAnno
-    window.classConfigsCache[cls] = { 
-        ...(window.classConfigsCache[cls] || {}),
-        startYear: startYear,
-        materiePerAnno: materiePerAnno,
-        orariPerAnno: orariPerAnno // <--- AGGIUNTO
-    };
-    // Calcoliamo se è anno d'esame per la UI
-    const grade = window.calculateClassGrade(ay, startYear);
-    const isExam = grade === 5;
+    // Salviamo in cache per la prossima volta
+    window.classConfigsCache[cls] = config;
 
-    // 1. Mostra/Nasconde il badge "Maturità" nell'Hub
+    // Chiamiamo la funzione che aggiorna la grafica
+    applicaDatiEsamiUI(cls, ay, config);
+};
+
+// Funzione di supporto per non ripetere il codice UI
+function applicaDatiEsamiUI(cls, ay, config) {
+    const grade = window.calculateClassGrade(ay, config.startYear);
+    const isExam = (grade === 5);
+
+    // 1. Badge e Pulsante Esami
     const statusBadge = document.getElementById('exam-status-badge');
     if (statusBadge) statusBadge.classList.toggle('hidden', !isExam);
 
-   // Mostra o nasconde direttamente il pulsante esami senza richiamare applyRoleUI()
-const examButton = document.getElementById('hub-btn-esami'); 
-if (examButton) examButton.classList.toggle('hidden', !isExam);
+    const examButton = document.getElementById('hub-btn-esami'); 
+    if (examButton) examButton.classList.toggle('hidden', !isExam);
 
-    // 2. Aggiorna l'input dell'anno di inizio
+    // 2. Input Anno Inizio
     const startInput = document.getElementById('class-start-year-input');
-    if (startInput) startInput.value = startYear || "";
+    if (startInput) startInput.value = config.startYear || "";
 
     // 3. Aggiorna i nomi ovunque
     const displayFull = window.getDisplayClassName(cls, true);
@@ -12763,7 +12761,7 @@ if (examButton) examButton.classList.toggle('hidden', !isExam);
         const el = document.getElementById(id);
         if (el) el.innerText = val;
     }
-};
+}
 
 window.toggleExamStatus = async (isExam) => {
     const cls = window.selectedClass;
