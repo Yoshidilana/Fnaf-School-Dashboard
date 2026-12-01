@@ -15009,8 +15009,9 @@ window.setRandomValidDate = () => {
 };
 
 window.individualRoll = (btn, rangeKey) => {
-    const container = btn.closest('.multi-row-data') || btn.closest('.mass-row');
-    const inputs = container.querySelectorAll('.mass-grade, .m-voto');
+    const container = btn.closest('.multi-row-data, .complete-vote-row, .massivo-plus-row') || btn.closest('.mass-row');
+    if (!container) return;
+    const inputs = container.querySelectorAll('.mass-grade, .m-voto, .complete-grade, .massivo-plus-grade');
     
     const ranges = {
         'orribile': ['1', '1½', '2', '2½', '3-'],
@@ -15047,8 +15048,9 @@ window.individualRoll = (btn, rangeKey) => {
 };
 
 window.shiftIndividualGrades = (btn, direction) => {
-    const container = btn.closest('.multi-row-data') || btn.closest('.mass-row');
-    const inputs = Array.from(container.querySelectorAll('.mass-grade, .m-voto'));
+    const container = btn.closest('.multi-row-data, .complete-vote-row, .massivo-plus-row') || btn.closest('.mass-row');
+    if (!container) return;
+    const inputs = Array.from(container.querySelectorAll('.mass-grade, .m-voto, .complete-grade, .massivo-plus-grade'));
     if (inputs.length === 0) return;
 
     const numericScale = [];
@@ -16021,6 +16023,7 @@ window.prepareCompleteMassPreview = async () => {
         const studentsHtml = students.map(student => `
             <div class="mass-row p-3 flex flex-col gap-2" data-sid="${escapeCalendarHtml(student.id)}">
                 <p class="border-b border-stone-200 pb-1 text-[10px] font-black uppercase text-stone-800">${escapeCalendarHtml(student.name)}</p>
+                ${window.getDiceButtonsHTML()}
                 <div class="grid grid-cols-1 gap-1">
                     ${rowsByStudent.get(student.id).map(({ config, test, grade, date }) => {
                         const gradeControl = isReligionSubject(config.sub)
@@ -16031,7 +16034,7 @@ window.prepareCompleteMassPreview = async () => {
                                </select>`
                             : `<input type="text" value="${escapeCalendarHtml(grade)}" class="complete-grade col-span-2 w-full rounded-md border border-zinc-200 bg-white p-1 text-center text-[10px] font-black">`;
                         return `
-                        <div class="complete-vote-row grid grid-cols-12 items-center gap-1 rounded-lg border border-zinc-100 bg-zinc-50 p-1.5"
+                        <div class="complete-vote-row grid grid-cols-12 items-center gap-1 rounded-lg border border-zinc-100 bg-white p-1.5"
                              data-sid="${escapeCalendarHtml(student.id)}" data-sub="${escapeCalendarHtml(config.sub)}"
                              data-type="${test.type}" data-vote-idx="${test.voteIndex}">
                             <span class="col-span-4 text-[8px] font-black uppercase text-zinc-500">${escapeCalendarHtml(config.sub)} · ${test.type} ${test.voteIndex + 1}</span>
@@ -16525,6 +16528,7 @@ window.prepareMassivoPlusPreview = async () => {
         const studentsHtml = students.map(student => `
             <div class="mass-row p-3 flex flex-col gap-2" data-sid="${escapeCalendarHtml(student.id)}">
                 <p class="border-b border-stone-200 pb-1 text-[10px] font-black uppercase text-stone-800">${escapeCalendarHtml(student.name)}</p>
+                ${window.getDiceButtonsHTML()}
                 <div class="grid grid-cols-1 gap-1">
                     ${rowsByStudent.get(student.id).map(({ config, test, grade, date }) => {
                         const gradeControl = isReligionSubject(config.sub)
@@ -16535,7 +16539,7 @@ window.prepareMassivoPlusPreview = async () => {
                                </select>`
                             : `<input type="text" value="${escapeCalendarHtml(grade)}" class="massivo-plus-grade col-span-2 w-full rounded-md border border-zinc-200 bg-white p-1 text-center text-[10px] font-black">`;
                         return `
-                        <div class="massivo-plus-row grid grid-cols-12 items-center gap-1 rounded-lg border border-zinc-100 bg-zinc-50 p-1.5"
+                        <div class="massivo-plus-row grid grid-cols-12 items-center gap-1 rounded-lg border border-zinc-100 bg-white p-1.5"
                              data-sid="${escapeCalendarHtml(student.id)}" data-sub="${escapeCalendarHtml(config.sub)}"
                              data-type="${test.type}" data-vote-idx="${test.voteIndex}">
                             <span class="col-span-4 text-[8px] font-black uppercase text-zinc-500">${escapeCalendarHtml(config.sub)} · ${test.type} ${test.voteIndex + 1}</span>
@@ -17408,32 +17412,34 @@ window.syncMultiOralDates = () => {
 };
 
 window.sortIndividualGrades = (btn, direction) => {
-    const container = btn.closest('.multi-row-data') || btn.closest('.mass-row');
-    const inputs = Array.from(container.querySelectorAll('.mass-grade, .m-voto'));
+    const container = btn.closest('.multi-row-data, .complete-vote-row, .massivo-plus-row') || btn.closest('.mass-row');
+    if (!container) return;
+    const inputs = Array.from(container.querySelectorAll('.mass-grade, .m-voto, .complete-grade, .massivo-plus-grade'));
     if (inputs.length < 2) return; // Inutile ordinare un solo voto
 
-    // Recupera i valori attuali
-    const values = inputs.map(input => input.value);
-
-    // Ordina basandosi sul valore scolastico reale
-    values.sort((a, b) => {
-        const valA = window.parseVotoScolastico(a);
-        const valB = window.parseVotoScolastico(b);
-        
-        // Se sono voti di religione (0), ordiniamo per la scala specifica O > D > B...
-        if (valA === 0 && valB === 0) {
-            const relScale = ['NS', 'S', 'd', 'B', 'D', 'O'];
-            return (relScale.indexOf(a) - relScale.indexOf(b)) * direction;
-        }
-        
-        return (valA - valB) * direction;
+    const gradesBySubject = new Map();
+    inputs.forEach(input => {
+        const subject = input.closest('[data-sub]')?.dataset.sub || document.getElementById('quick-mass-sub')?.value || '';
+        if (!gradesBySubject.has(subject)) gradesBySubject.set(subject, []);
+        gradesBySubject.get(subject).push(input);
     });
 
-    // Riapplica i valori ordinati agli input
-    inputs.forEach((input, idx) => {
-        input.value = values[idx];
-        input.style.backgroundColor = '#f0f9ff';
-        setTimeout(() => input.style.backgroundColor = '#fff', 400);
+    gradesBySubject.forEach(subjectInputs => {
+        const values = subjectInputs.map(input => input.value);
+        values.sort((a, b) => {
+            const valA = window.parseVotoScolastico(a);
+            const valB = window.parseVotoScolastico(b);
+            if (valA === 0 && valB === 0) {
+                const relScale = ['NS', 'S', 'd', 'B', 'D', 'O'];
+                return (relScale.indexOf(a) - relScale.indexOf(b)) * direction;
+            }
+            return (valA - valB) * direction;
+        });
+        subjectInputs.forEach((input, idx) => {
+            input.value = values[idx];
+            input.style.backgroundColor = '#f0f9ff';
+            setTimeout(() => input.style.backgroundColor = '#fff', 400);
+        });
     });
 };
 
