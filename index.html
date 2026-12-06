@@ -5469,6 +5469,9 @@ main {
                 <button id="btn-massivo-plus-global" onclick="window.openMassivoPlusGenerator()" class="hidden bg-violet-900/20 text-violet-700 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-violet-700 hover:text-white transition-all border border-violet-600/30">
                     ✨ MASSIVO PLUS
                 </button>
+                <button id="btn-mtm-global" onclick="window.openMultiTipoMultiploGenerator()" class="hidden bg-orange-900/20 text-orange-600 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-orange-700 hover:text-white transition-all border border-orange-600/30">
+    ⚡ Multi-Tipo (Max 5)
+</button>
             <!-- Aggiornato bottone -->
             <button onclick="window.changeMenu('classi')" class="bg-zinc-100 text-zinc-700 px-4 py-2 rounded-xl font-black text-[9px] uppercase hover:bg-zinc-200">Indietro</button>
         </div>
@@ -5562,6 +5565,9 @@ main {
                 <button id="btn-massivo-plus-tabellone" onclick="window.openMassivoPlusGenerator()" class="hidden bg-violet-900/20 text-violet-700 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-violet-700 hover:text-white transition-all border border-violet-600/30">
                     ✨ MASSIVO PLUS
                 </button>
+<button id="btn-mtm-tabellone" onclick="window.openMultiTipoMultiploGenerator()" class="hidden bg-orange-900/20 text-orange-600 text-[9px] font-black uppercase px-3 py-1.5 rounded-lg hover:bg-orange-700 hover:text-white transition-all border border-orange-600/30">
+    ⚡ Multi-Tipo (Max 5)
+</button>
             <!-- Bottone corretto -->
             <button onclick="window.changeMenu('classi')" class="!bg-zinc-100 !text-zinc-900 px-4 py-2 rounded-xl font-black text-[9px] uppercase hover:!bg-zinc-200">
                 Indietro
@@ -6969,6 +6975,8 @@ toggle('home-btn-pagella', isStudente);
         toggle('btn-complete-mass-tabellone', isStaffDidattico);
         toggle('btn-massivo-plus-global', window.userRole === ROLES.ADMIN);
         toggle('btn-massivo-plus-tabellone', window.userRole === ROLES.ADMIN);
+        toggle('btn-mtm-global', isStaffDidattico);
+        toggle('btn-mtm-tabellone', isStaffDidattico);
     } else {
         toggle('prof-grade-panel', false);
         toggle('btn-mass-global', false);
@@ -8904,8 +8912,9 @@ if (menu === 'home') {
     }
 
 if (menu === 'hub') {
-    window.hubManager.calcolaStatistiche();
-    window.hubManager.mostraListaUtenti(); // AGGIUNTO: Carica la lista automaticamente
+    // Chiama la funzione senza argomenti, così force è di default 'false'
+    window.hubManager.calcolaStatistiche(); 
+    window.hubManager.mostraListaUtenti(); 
 }
 
     // --- LOGICA VISIVA (Hidden/Active) ---
@@ -15800,9 +15809,11 @@ window.openCompleteMassGenerator = () => {
     const annualSubjects = window.getAnnualClassSubjects(cls, ay);
     const userSubjects = (window.currentUserData?.materie || []).map(subject => subject.toLowerCase().trim());
     const isManagement = [ROLES.ADMIN, ROLES.PRESIDE, ROLES.VICE_PRESIDE].includes(window.userRole);
+    
     const subjects = isManagement
         ? annualSubjects
         : annualSubjects.filter(subject => userSubjects.includes(subject.toLowerCase().trim()));
+
     if (subjects.length === 0) {
         alert(`Nessuna materia assegnata trovata per la classe ${cls} nell'A.S. ${ay}.`);
         return;
@@ -15810,62 +15821,66 @@ window.openCompleteMassGenerator = () => {
 
     const overlay = document.getElementById('modal-overlay');
     const confirmButton = document.getElementById('modal-confirm');
-    document.getElementById('modal-title').innerText = 'Generatore Completo · Tutte le Materie';
-    confirmButton.disabled = false;
-    confirmButton.innerText = 'Conferma';
+    document.getElementById('modal-title').innerText = 'Generatore Completo · Multi-Tipo';
     confirmButton.classList.add('hidden');
     overlay.classList.add('quick-mass-grades-modal');
     overlay.classList.replace('hidden', 'flex');
-    window.completeMassConfigs = [];
-    window.completeMassStudents = [];
 
-    const countOptions = (min, selected) => Array.from(
-        { length: 6 - min },
-        (_, index) => min + index
-    ).map(count => `<option value="${count}" ${count === selected ? 'selected' : ''}>${count}</option>`).join('');
+    // Helper opzioni: ora partono da 0 per TUTTI i tipi
+    const countOptions = (selected) => [0, 1, 2, 3, 4, 5].map(count => 
+        `<option value="${count}" ${count === selected ? 'selected' : ''}>${count}</option>`
+    ).join('');
+
     document.getElementById('modal-body').innerHTML = `
         <div id="complete-mass-step-1" class="space-y-4">
             <div class="agenda-form-intro">
                 <span class="agenda-form-icon">🧪</span>
                 <div>
-                    <p class="text-[10px] font-black uppercase text-emerald-700">Tutte le materie · Classe ${escapeCalendarHtml(cls)}</p>
-                    <p class="text-xs text-zinc-500">Imposta da 1 a 5 voti orali e scritti per materia. I pratici sono facoltativi (0–5).</p>
+                    <p class="text-[10px] font-black uppercase text-emerald-700">Configurazione Globale · Classe ${cls}</p>
+                    <p class="text-xs text-zinc-500">Imposta i voti per materia. Almeno una materia deve avere due tipi di voto (es. Scritto + Orale).</p>
                 </div>
             </div>
-            <div id="complete-mass-subject-configs" class="space-y-2 max-h-[58vh] overflow-y-auto pr-1 custom-scroll">
-                ${subjects.map(subject => `
-                    <div class="complete-mass-subject mass-config-card" data-sub="${escapeCalendarHtml(subject.toLowerCase().trim())}">
-                        <p class="mb-2 text-[10px] font-black uppercase text-emerald-800">${escapeCalendarHtml(subject)}</p>
+            <div id="complete-mass-subject-configs" class="space-y-2 max-h-[55vh] overflow-y-auto pr-1 custom-scroll">
+                ${subjects.map(subject => {
+                    const isRel = isReligionSubject(subject);
+                    const isGym = subject.toLowerCase().includes('ginnastica') || subject.toLowerCase().includes('sport');
+                    
+                    return `
+                    <div class="complete-mass-subject mass-config-card ${isRel ? 'border-l-4 border-amber-400 bg-amber-50/30' : ''}" data-sub="${subject.toLowerCase().trim()}">
+                        <p class="mb-2 text-[10px] font-black uppercase ${isRel ? 'text-amber-700' : 'text-emerald-800'}">
+                            ${isRel ? '🙏 ' : ''}${subject.toUpperCase()}
+                        </p>
                         <div class="grid grid-cols-3 gap-2">
                             <label class="text-[8px] font-black uppercase text-zinc-500">Orali
-                                <select class="complete-count-oral modal-input !py-1.5 mt-1 w-full">${countOptions(1, 1)}</select>
+                                <select class="complete-count-oral modal-input !py-1.5 mt-1 w-full">${countOptions(isRel ? 1 : 1)}</select>
                             </label>
                             <label class="text-[8px] font-black uppercase text-zinc-500">Scritti
-                                <select class="complete-count-written modal-input !py-1.5 mt-1 w-full">${countOptions(1, 1)}</select>
+                                <select class="complete-count-written modal-input !py-1.5 mt-1 w-full" ${isRel ? 'disabled' : ''}>
+                                    ${isRel ? '<option value="0">0</option>' : countOptions(1)}
+                                </select>
                             </label>
                             <label class="text-[8px] font-black uppercase text-zinc-500">Pratici
-                                <select class="complete-count-practical modal-input !py-1.5 mt-1 w-full">${countOptions(0, 0)}</select>
+                                <select class="complete-count-practical modal-input !py-1.5 mt-1 w-full" ${isRel ? 'disabled' : ''}>
+                                    ${isRel ? '<option value="0">0</option>' : countOptions(isGym ? 1 : 0)}
+                                </select>
                             </label>
                         </div>
-                        ${isReligionSubject(subject) ? `
-                            <p class="mt-2 text-[8px] font-semibold text-zinc-500">Per religione verranno generati giudizi.</p>
-                        ` : `
+                        ${!isRel ? `
                             <div class="mt-2 flex items-center gap-2">
-                                <label class="flex-1 text-[8px] font-black uppercase text-zinc-500">Range voti
+                                <label class="flex-1 text-[8px] font-black uppercase text-zinc-400">Intervallo voti:
                                     <div class="mt-1 flex items-center gap-1">
-                                        <input type="number" class="complete-min modal-input !py-1.5 w-full text-center" value="4" min="2" max="10">
-                                        <span>-</span>
-                                        <input type="number" class="complete-max modal-input !py-1.5 w-full text-center" value="9" min="2" max="10">
+                                        <input type="number" class="complete-min modal-input !py-1 w-full text-center" value="4" min="2" max="10">
+                                        <span class="text-zinc-300">-</span>
+                                        <input type="number" class="complete-max modal-input !py-1 w-full text-center" value="9" min="2" max="10">
                                     </div>
                                 </label>
                             </div>
-                        `}
+                        ` : '<p class="mt-2 text-[7px] font-bold text-amber-600 uppercase tracking-tighter italic">Solo valutazioni orali consentite per Religione</p>'}
                     </div>
-                `).join('')}
+                `}).join('')}
             </div>
-            <p class="text-[9px] text-zinc-500">Le date degli scritti e dei pratici sono condivise dalla classe; quelle orali seguono i giorni in orario.</p>
-            <button type="button" onclick="window.prepareCompleteMassPreview()" class="w-full rounded-xl bg-emerald-700 py-3 text-[10px] font-black uppercase text-white hover:bg-emerald-800">
-                Genera anteprima completa →
+            <button type="button" onclick="window.prepareCompleteMassPreview()" class="w-full rounded-xl bg-emerald-700 py-3 text-[10px] font-black uppercase text-white hover:bg-emerald-800 shadow-lg">
+                Genera anteprima incrociata →
             </button>
         </div>
         <div id="complete-mass-step-2" class="hidden space-y-4"></div>
@@ -15878,10 +15893,6 @@ window.prepareCompleteMassPreview = async () => {
     const students = (window.allStudents || []).filter(student =>
         student.classe === cls && getRoleType(student.role) === ROLES.STUDENTE
     );
-    if (students.length === 0) {
-        alert('Non ci sono studenti nella classe selezionata.');
-        return;
-    }
 
     const configs = Array.from(document.querySelectorAll('#complete-mass-subject-configs .complete-mass-subject'))
         .map(card => ({
@@ -15894,26 +15905,29 @@ window.prepareCompleteMassPreview = async () => {
             minV: Number(card.querySelector('.complete-min')?.value || 4),
             maxV: Number(card.querySelector('.complete-max')?.value || 9)
         }));
-    if (configs.some(config => !Number.isInteger(config.counts.Orale) || config.counts.Orale < 1 || config.counts.Orale > 5
-        || !Number.isInteger(config.counts.Scritto) || config.counts.Scritto < 1 || config.counts.Scritto > 5
-        || !Number.isInteger(config.counts.Pratico) || config.counts.Pratico < 0 || config.counts.Pratico > 5)) {
-        alert('Per ogni materia seleziona da 1 a 5 voti orali e scritti, e da 0 a 5 pratici.');
-        return;
-    }
-    if (configs.some(config => !isReligionSubject(config.sub) &&
-        (!Number.isFinite(config.minV) || !Number.isFinite(config.maxV)
-            || config.minV < 2 || config.minV > 10 || config.maxV < 2 || config.maxV > 10))) {
-        alert('Inserisci intervalli di voti validi tra 2 e 10.');
+
+    // --- NUOVA VALIDAZIONE RICHIESTA ---
+    let totalTypesSelected = 0;
+    let subjectsWithMultipleTypes = 0;
+    const activeConfigs = configs.filter(c => {
+        const typesInThisSubject = (c.counts.Orale > 0 ? 1 : 0) + (c.counts.Scritto > 0 ? 1 : 0) + (c.counts.Pratico > 0 ? 1 : 0);
+        if (typesInThisSubject >= 2) subjectsWithMultipleTypes++;
+        if (typesInThisSubject > 0) totalTypesSelected += typesInThisSubject;
+        return typesInThisSubject > 0;
+    });
+
+    if (activeConfigs.length === 0) {
+        alert("Configura almeno un voto per procedere.");
         return;
     }
 
-    const activeConfigs = configs.filter(config =>
-        config.counts.Orale + config.counts.Scritto + config.counts.Pratico > 0
-    );
-    if (activeConfigs.length === 0) {
-        alert('Configura almeno un voto per materia.');
+    // Se nessuna materia ha almeno 2 tipi di voto, blocca l'utente
+    if (subjectsWithMultipleTypes === 0) {
+        alert("⚠️ Funzione Negata!\n\nHai selezionato un solo tipo di voto per ogni materia. Per questa operazione è più veloce usare il 'MASSIVO PLUS'.\n\nIl Generatore Completo serve per incrociare più tipi (es. Scritto e Orale) nella stessa sessione.");
         return;
     }
+    // -----------------------------------
+
     const confirmButton = document.getElementById('modal-confirm');
     confirmButton.classList.remove('hidden');
     confirmButton.disabled = true;
@@ -17465,6 +17479,282 @@ window.goBackToMultiStep1 = () => {
 window.goBackToMultiStep2 = () => {
     document.getElementById('multi-step-2').classList.remove('hidden');
     document.getElementById('multi-step-3').classList.add('hidden');
+    document.getElementById('modal-confirm').classList.add('hidden');
+};
+
+// --- GENERATORE MULTI-TIPO-MULTIPLO (MTM) ---
+
+window.openMultiTipoMultiploGenerator = () => {
+    const cls = window.selectedClass;
+    if (!cls || cls === 'ALL') return alert("Seleziona una classe specifica.");
+
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const annualSubjects = window.getAnnualClassSubjects(cls, ay);
+    const userSubjects = (window.currentUserData?.materie || []).map(m => m.toLowerCase().trim());
+    const isAdmin = [ROLES.ADMIN, ROLES.PRESIDE, ROLES.VICE_PRESIDE].includes(window.userRole);
+
+    let listToShow = isAdmin 
+        ? annualSubjects 
+        : annualSubjects.filter(m => userSubjects.includes(m.toLowerCase().trim()));
+
+    if (listToShow.length === 0) return alert("Nessuna materia assegnata trovata.");
+
+    const body = document.getElementById('modal-body');
+    const confirm = document.getElementById('modal-confirm');
+    const overlay = document.getElementById('modal-overlay');
+
+    document.getElementById('modal-title').innerText = "Multi-Tipo Multiplo (Max 5)";
+    confirm.classList.add('hidden');
+    overlay.classList.add('quick-mass-grades-modal');
+    overlay.classList.replace('hidden', 'flex');
+
+    body.innerHTML = `
+        <div id="mtm-step-1" class="space-y-4">
+            <div class="agenda-form-intro">
+                <span class="agenda-form-icon">⚡</span>
+                <div>
+                    <p class="text-[10px] font-black uppercase text-orange-700">Step 1: Selezione Materie</p>
+                    <p class="text-xs text-zinc-500">Scegli fino a 5 materie. Genereremo Orali, Scritti e Pratici contemporaneamente.</p>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
+                ${listToShow.map(m => `
+                    <label class="mass-day-option flex items-center gap-2 p-3 cursor-pointer border rounded-xl hover:bg-orange-50 transition-all">
+                        <input type="checkbox" value="${m}" class="mtm-check-sub w-4 h-4 accent-orange-600">
+                        <span class="text-[10px] font-black uppercase text-zinc-700">${m}</span>
+                    </label>
+                `).join('')}
+            </div>
+            <button onclick="window.setupMTMConfig()" class="mass-prepare-button w-full py-3 font-black uppercase text-[10px] bg-orange-600 text-white rounded-xl">Configura Tipi di Voto →</button>
+        </div>
+        <div id="mtm-step-2" class="hidden space-y-4"></div>
+        <div id="mtm-step-3" class="hidden space-y-4"></div>
+    `;
+};
+
+window.setupMTMConfig = () => {
+    const selected = Array.from(document.querySelectorAll('.mtm-check-sub:checked')).map(cb => cb.value);
+    if (selected.length === 0) return alert("Seleziona almeno una materia.");
+    if (selected.length > 5) return alert("Massimo 5 materie.");
+
+    const step1 = document.getElementById('mtm-step-1');
+    const step2 = document.getElementById('mtm-step-2');
+    step1.classList.add('hidden');
+    step2.classList.remove('hidden');
+
+    const countOptions = (def) => [0,1,2,3,4,5].map(c => `<option value="${c}" ${c===def?'selected':''}>${c}</option>`).join('');
+
+    step2.innerHTML = `
+        <button onclick="window.goBackToMTMStep1()" class="text-[9px] font-black text-zinc-400 uppercase mb-2">⬅ Torna a Selezione</button>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[450px] overflow-y-auto pr-2 custom-scroll">
+            ${selected.map(m => `
+                <div class="mass-config-card border-l-4 border-orange-500" data-sub="${m}">
+                    <p class="font-black text-[10px] uppercase text-orange-700 mb-3">${m}</p>
+                    <div class="grid grid-cols-3 gap-2 mb-3">
+                        <label class="text-[8px] font-black text-zinc-400 uppercase">Orali <select class="mtm-oral-count modal-input !py-1">${countOptions(1)}</select></label>
+                        <label class="text-[8px] font-black text-zinc-400 uppercase">Scritti <select class="mtm-written-count modal-input !py-1">${countOptions(1)}</select></label>
+                        <label class="text-[8px] font-black text-zinc-400 uppercase">Pratici <select class="mtm-prac-count modal-input !py-1">${countOptions(0)}</select></label>
+                    </div>
+                    ${!isReligionSubject(m) ? `
+                    <div class="flex gap-2">
+                        <input type="number" class="mtm-min modal-input !py-1 text-center" value="4" min="2" max="10" title="Voto Minimo">
+                        <input type="number" class="mtm-max modal-input !py-1 text-center" value="9" min="2" max="10" title="Voto Massimo">
+                    </div>` : ''}
+                </div>
+            `).join('')}
+        </div>
+        <button onclick="window.generateMTMPreview()" class="mass-prepare-button w-full py-3 font-black uppercase text-[10px] bg-orange-600 text-white rounded-xl mt-4">Genera Anteprima Voti →</button>
+    `;
+};
+
+window.generateMTMPreview = async () => {
+    const cls = window.selectedClass;
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const students = window.allStudents.filter(s => s.classe === cls);
+    const configCards = document.querySelectorAll('#mtm-step-2 .mass-config-card');
+    const confirm = document.getElementById('modal-confirm');
+
+    confirm.classList.remove('hidden');
+    confirm.disabled = true;
+    confirm.innerText = "CARICAMENTO ORARI...";
+
+    const configs = [];
+    for(let card of configCards) {
+        const sub = card.dataset.sub;
+        const teacher = window.getMassGradeTeacher(sub, cls);
+        const schedule = window.getProfDaysForSubject(teacher.id, sub, cls);
+        
+        if (schedule.giorni.length === 0) {
+            alert(`Impossibile generare: ${sub} non ha ore in orario per questa classe.`);
+            confirm.classList.add('hidden');
+            return;
+        }
+
+        configs.push({
+            sub, teacher, schedule,
+            oral: parseInt(card.querySelector('.mtm-oral-count').value),
+            written: parseInt(card.querySelector('.mtm-written-count').value),
+            prac: parseInt(card.querySelector('.mtm-prac-count').value),
+            min: parseInt(card.querySelector('.mtm-min')?.value || 4),
+            max: parseInt(card.querySelector('.mtm-max')?.value || 9),
+            history: isReligionSubject(sub) ? new Map() : await window.loadMassGradeHistory(students, sub, ay)
+        });
+    }
+
+    const step2 = document.getElementById('mtm-step-2');
+    const step3 = document.getElementById('mtm-step-3');
+    step2.classList.add('hidden');
+    step3.classList.remove('hidden');
+
+    const globalDate = document.getElementById('global-calendar').value;
+    const startMonth = new Date(globalDate).getMonth();
+    const usedDates = new Set();
+
+    step3.innerHTML = `
+        <div class="flex justify-between items-center bg-orange-50 p-3 rounded-xl mb-4">
+            <button onclick="window.goBackToMTMStep2()" class="text-[9px] font-black uppercase text-zinc-400 hover:text-orange-600">⬅ Parametri</button>
+            <div class="flex gap-2">
+                <button onclick="window.generateMTMPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
+            </div>
+        </div>
+        <div class="mass-students-list">
+            ${students.map(s => {
+                let rowsHtml = "";
+                configs.forEach(c => {
+                    ['Orale', 'Scritto', 'Pratico'].forEach(type => {
+                        const count = c[type.toLowerCase().replace('written','written').replace('prac','prac') || type.toLowerCase()];
+                        for(let i=0; i<count; i++) {
+                            const gen = isReligionSubject(c.sub) ? window.generateReligionJudgment() : window.generateMassGrade(c.history.get(s.id), c.min, c.max);
+                            const grade = typeof gen === 'object' ? gen.grade : gen;
+                            
+                            // Date: Scritti/Pratici sono unici per classe, Orali sono distribuiti
+                            let date;
+                            if(type === 'Orale') {
+                                date = window.generateRandomValidDateString((startMonth + i) % 12, c.schedule.giorni);
+                            } else {
+                                // Cerchiamo una data unica per la classe per questo specifico compito
+                                const key = `${c.sub}_${type}_${i}`;
+                                if(!window.mtmSharedDates) window.mtmSharedDates = {};
+                                if(!window.mtmSharedDates[key]) {
+                                    window.mtmSharedDates[key] = window.generateRandomValidDateString((startMonth + i + 1) % 12, c.schedule.giorni, Array.from(usedDates));
+                                }
+                                date = window.mtmSharedDates[key];
+                            }
+
+                            rowsHtml += `
+                                <div class="multi-row-data flex items-center gap-2 p-1.5 bg-zinc-50 rounded-lg mb-1" 
+                                     data-sid="${s.id}" data-sub="${c.sub}" data-type="${type}" data-profid="${c.teacher.id}" data-profname="${c.teacher.name}">
+                                    <span class="text-[8px] font-black uppercase text-zinc-500 w-24 truncate">${c.sub} (${type.charAt(0)})</span>
+                                    <input type="text" value="${grade}" class="m-voto w-10 text-center text-[10px] font-black border border-zinc-200 rounded">
+                                    <input type="date" value="${date}" class="m-data flex-1 text-[9px] border border-zinc-200 rounded p-0.5">
+                                </div>`;
+                        }
+                    });
+                });
+
+                return `
+                <div class="mass-row p-3 bg-white border border-zinc-200 rounded-xl mb-3">
+                    <p class="text-[10px] font-black text-stone-800 uppercase border-b pb-1 mb-2">${s.name}</p>
+                    ${window.getDiceButtonsHTML()}
+                    <div class="mt-2">${rowsHtml}</div>
+                </div>`;
+            }).join('')}
+        </div>
+    `;
+
+    confirm.disabled = false;
+    confirm.innerText = "REGISTRA TUTTI I VOTI";
+    confirm.onclick = window.submitMTMGrades;
+};
+
+window.submitMTMGrades = async () => {
+    const rows = document.querySelectorAll('.multi-row-data');
+    if (rows.length === 0) return;
+    if (!confirm(`Registrare ${rows.length} valutazioni totali?`)) return;
+
+    const btn = document.getElementById('modal-confirm');
+    btn.disabled = true;
+    btn.innerText = "SALVATAGGIO...";
+
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const cls = window.selectedClass;
+    const agendaUpdates = {};
+
+    try {
+        for (let row of rows) {
+            const sid = row.dataset.sid;
+            const sub = row.dataset.sub;
+            const type = row.dataset.type;
+            const grade = row.querySelector('.m-voto').value.trim();
+            const date = row.querySelector('.m-data').value;
+            const profId = row.dataset.profid;
+            const profName = row.dataset.profname;
+            const topic = `Valutazione ${type} di ${sub}`;
+
+            if(!grade || !date) continue;
+
+            // 1. Record Studente
+            const vRef = window.getRecordDocRef(sid, ay, 'voti');
+            await setDoc(vRef, {
+                voti: arrayUnion({
+                    id: crypto.randomUUID(), voto: grade, materia: sub.toLowerCase(),
+                    data: date.split('-').reverse().join('/'), prof: profName, profId: profId,
+                    argomento: topic, tipo: type,
+                    quad: (parseInt(date.split('-')[1]) >= 9 || parseInt(date.split('-')[1]) <= 1) ? 1 : 2,
+                    anno: ay, emoji: LISTA_MATERIE[sub.toLowerCase()] || "📝"
+                })
+            }, { merge: true });
+
+            // 2. Preparazione Agenda
+            if (!agendaUpdates[date]) agendaUpdates[date] = { voti: [], firme: new Map() };
+            const sObj = window.allStudents.find(st => st.id === sid);
+            
+            agendaUpdates[date].voti.push({ 
+                studente: (sObj?.name || "Studente").toUpperCase(), 
+                studenteId: sid, voto: grade, materia: sub, argomento: topic 
+            });
+
+            const fKey = `${sub}_${profId}`;
+            if(!agendaUpdates[date].firme.has(fKey)) {
+                // Calcola l'ora dall'orario docente
+                const dObj = new Date(date);
+                const infoSched = window.getProfDaysForSubject(profId, sub, cls);
+                const ora = infoSched.ore[dObj.getDay()] || "1";
+                
+                agendaUpdates[date].firme.set(fKey, {
+                    ora, tipo: type, materia: sub.toUpperCase(), 
+                    argomento: topic, prof: profName, profId: profId
+                });
+            }
+        }
+
+        // 3. Commit Agenda
+        for (const dKey in agendaUpdates) {
+            const aRef = window.getAgendaDocRef(cls, dKey);
+            await setDoc(aRef, { 
+                daily_voti: arrayUnion(...agendaUpdates[dKey].voti),
+                firme: arrayUnion(...Array.from(agendaUpdates[dKey].firme.values()))
+            }, { merge: true });
+        }
+
+        alert("✅ Operazione completata con successo!");
+        window.closeModal();
+        if (window.selectedStudentId) loadStudentRecords(window.selectedStudentId);
+    } catch (e) {
+        console.error(e);
+        alert("Errore durante il salvataggio.");
+        btn.disabled = false;
+    }
+};
+
+window.goBackToMTMStep1 = () => {
+    document.getElementById('mtm-step-1').classList.remove('hidden');
+    document.getElementById('mtm-step-2').classList.add('hidden');
+};
+
+window.goBackToMTMStep2 = () => {
+    document.getElementById('mtm-step-3').classList.add('hidden');
+    document.getElementById('mtm-step-2').classList.remove('hidden');
     document.getElementById('modal-confirm').classList.add('hidden');
 };
 
