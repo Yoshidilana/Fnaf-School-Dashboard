@@ -8077,16 +8077,8 @@ window.prepareIndividualOralMultiGrades = async () => {
         window.individualOralConfigs = configs;
         const maxVotes = Math.max(...configs.map(config => config.voteCount));
         const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
-        const globalDate = document.getElementById('global-calendar')?.value;
-        let firstMonth = globalDate ? new Date(`${globalDate}T12:00:00`).getMonth() : new Date().getMonth();
-        if (firstMonth === 6 || firstMonth === 7) firstMonth = 8;
-        const voteMonths = [];
-        let nextMonth = firstMonth;
-        for (let index = 0; index < maxVotes; index++) {
-            while (nextMonth === 6 || nextMonth === 7) nextMonth = (nextMonth + 1) % 12;
-            voteMonths.push(nextMonth);
-            nextMonth = (nextMonth + 1) % 12;
-        }
+        const academicMonths = [9, 10, 11, 0, 1, 2, 3, 4, 5];
+        const voteMonths = Array.from({ length: maxVotes }, (_, index) => window.getAssessmentMonth(index));
 
         const step1 = document.getElementById('individual-oral-step-1');
         const step2 = document.getElementById('individual-oral-step-2');
@@ -8105,8 +8097,8 @@ window.prepareIndividualOralMultiGrades = async () => {
                             Voto ${index + 1}
                             <select class="individual-oral-month modal-input !py-1.5" data-vote-idx="${index}" data-previous-month="${month}"
                                     onchange="window.updateIndividualOralVoteMonth(${index}, this.value)">
-                                ${monthNames.map((name, monthIndex) => {
-                                    if (monthIndex === 6 || monthIndex === 7) return '';
+                                ${academicMonths.map(monthIndex => {
+                                    const name = monthNames[monthIndex];
                                     return `<option value="${monthIndex}" ${monthIndex === month ? 'selected' : ''}>${name.toUpperCase()}</option>`;
                                 }).join('')}
                             </select>
@@ -8185,25 +8177,36 @@ window.regenerateIndividualOralMultiGrades = () => {
 window.updateIndividualOralVoteMonth = (voteIndex, monthValue) => {
     const month = Number(monthValue);
     const control = document.querySelector(`.individual-oral-month[data-vote-idx="${voteIndex}"]`);
-    const configRows = window.individualOralRows
-        .map((row, index) => ({ row, index }))
-        .filter(item => item.row.voteIndex === voteIndex);
+    const controls = Array.from(document.querySelectorAll('.individual-oral-month'));
     const plannedDates = [];
-    for (const { row, index } of configRows) {
-        const config = window.individualOralConfigs.find(item => item.sub === row.sub);
-        const date = window.generateRandomValidDateString(month, config.schedule.giorni);
-        if (!date) {
-            alert(`Non ci sono date valide nel mese selezionato per ${row.sub} nei giorni previsti dall'orario.`);
-            control.value = control.dataset.previousMonth;
-            return;
+    const monthPlans = [];
+    for (const monthControl of controls) {
+        const index = Number(monthControl.dataset.voteIdx);
+        if (index < Number(voteIndex)) continue;
+        const targetMonth = index === Number(voteIndex)
+            ? month
+            : window.getAssessmentMonthFrom(month, index - Number(voteIndex));
+        monthPlans.push({ control: monthControl, index, month: targetMonth });
+        for (const [rowIndex, row] of window.individualOralRows.entries()) {
+            if (row.voteIndex !== index) continue;
+            const config = window.individualOralConfigs.find(item => item.sub === row.sub);
+            const date = window.generateRandomValidDateString(targetMonth, config.schedule.giorni);
+            if (!date) {
+                alert(`Non ci sono date valide per ${row.sub} nei mesi successivi e nei giorni previsti dall'orario.`);
+                control.value = control.dataset.previousMonth;
+                return;
+            }
+            plannedDates.push({ rowIndex, date });
         }
-        plannedDates.push({ index, date });
     }
-    plannedDates.forEach(({ index, date }) => {
-        window.individualOralRows[index].date = date;
-        document.querySelector(`[data-individual-oral-row="${index}"] .individual-oral-date`).value = date;
+    monthPlans.forEach(({ control: monthControl, month: targetMonth }) => {
+        monthControl.value = String(targetMonth);
+        monthControl.dataset.previousMonth = String(targetMonth);
     });
-    control.dataset.previousMonth = String(month);
+    plannedDates.forEach(({ rowIndex, date }) => {
+        window.individualOralRows[rowIndex].date = date;
+        document.querySelector(`[data-individual-oral-row="${rowIndex}"] .individual-oral-date`).value = date;
+    });
 };
 
 window.submitIndividualOralMultiGrades = async () => {
@@ -14525,6 +14528,51 @@ window.getMassGradeTeacher = (materia, cls) => {
     };
 };
 
+window.getAssessmentSubjectPhase = (subject, cls, subjects = null) => {
+    const ay = document.getElementById('current-academic-year')?.innerText
+        .replace('A.S. ', '').trim();
+    const annualSubjects = subjects
+        || (ay ? window.getAnnualClassSubjects(cls, ay) : [])
+        || [];
+    const teacher = window.getMassGradeTeacher(subject, cls);
+    const assignedSubjects = (window.currentUserData?.materie || []).map(candidate =>
+        candidate.toLowerCase().trim()
+    );
+    const teacherSubjects = annualSubjects.filter(candidate => {
+        if (window.userRole !== ROLES.ADMIN && window.currentUserId === teacher.id) {
+            return assignedSubjects.includes(candidate.toLowerCase().trim());
+        }
+        return window.getMassGradeTeacher(candidate, cls).id === teacher.id;
+    });
+    const subjectIndex = teacherSubjects.findIndex(candidate =>
+        candidate.toLowerCase().trim() === subject.toLowerCase().trim()
+    );
+    return { teacher, phase: subjectIndex < 0 ? 0 : subjectIndex % 2 };
+};
+
+window.getAssessmentMonth = (voteIndex, phase = 0) => {
+    const academicMonths = [9, 10, 11, 0, 1, 2, 3, 4, 5];
+    const scheduleIndex = Math.min(academicMonths.length - 1, Math.max(0, phase) + voteIndex * 2);
+    return academicMonths[scheduleIndex];
+};
+
+window.getAssessmentMonthFrom = (startMonth, voteOffset = 1) => {
+    const academicMonths = [9, 10, 11, 0, 1, 2, 3, 4, 5];
+    const startIndex = academicMonths.indexOf(Number(startMonth));
+    if (startIndex < 0) return window.getAssessmentMonth(voteOffset - 1, 0);
+    return academicMonths[Math.min(academicMonths.length - 1, startIndex + voteOffset * 2)];
+};
+
+window.getAssessmentTypePhase = (subjectPhase, activeTypes, type) => {
+    if (activeTypes.length < 2 || !activeTypes.includes('Orale')) return subjectPhase;
+    return type === 'Orale' ? subjectPhase : 1 - subjectPhase;
+};
+
+window.getAssessmentConfigPhase = (subjectPhase, teacherTypes, teacherSubjectCount, type) => {
+    if (teacherTypes.length > 1) return window.getAssessmentTypePhase(subjectPhase, teacherTypes, type);
+    return teacherSubjectCount > 1 ? subjectPhase : 0;
+};
+
 window.clearMassScheduleSelection = () => {
     window.massScheduleConfig = null;
     const status = document.getElementById('mass-schedule-status');
@@ -14695,8 +14743,7 @@ window.prepareMassGradesList = async () => {
     const confirmBtn = modalConfirm;
 
     const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
-    const globalCalendarVal = document.getElementById('global-calendar')?.value;
-    const currentMonthIdx = globalCalendarVal ? new Date(globalCalendarVal).getMonth() : new Date().getMonth();
+    const academicMonths = [9, 10, 11, 0, 1, 2, 3, 4, 5];
 
     // Controlliamo se ci sono già dei selettori esistenti per non sovrascrivere le scelte dell'utente
     const existingControls = document.querySelectorAll('.mass-master-control');
@@ -14724,8 +14771,7 @@ const validDaysText = daysToShow.map(d => dayNames[d]).join(', ');
        for (let v = 0; v < voteCount; v++) {
         const labelVoto = `Voto ${v + 1}`;
         if (type === 'Scritto' || type === 'Pratico') {
-            let targetMonth = (currentMonthIdx + v) % 12;
-            if (targetMonth === 6 || targetMonth === 7) targetMonth = 8;
+            const targetMonth = window.getAssessmentMonth(v);
             
             const defaultDate = window.generateRandomValidDateString(targetMonth, giorniFermi);
             activeVoteConfig.push(defaultDate);
@@ -14741,17 +14787,16 @@ const validDaysText = daysToShow.map(d => dayNames[d]).join(', ');
                 </div>
             `;
         } else {
-            let targetMonth = (currentMonthIdx + v) % 12;
-            if (targetMonth === 6 || targetMonth === 7) targetMonth = 8;
+            const targetMonth = window.getAssessmentMonth(v);
             activeVoteConfig.push(targetMonth);
 
             headerHtml += `
                 <div class="flex flex-col gap-1 p-2 bg-zinc-50 rounded-xl border border-zinc-100">
                     <label class="text-[9px] font-black uppercase text-red-600 !mb-0">${labelVoto} (Interrogazione)</label>
-                    <select data-vote-idx="${v}" onchange="window.regenMassSlotDatesByMonth(${v}, this.value)" 
+                    <select data-vote-idx="${v}" data-previous-month="${targetMonth}" onchange="window.regenMassSlotDatesByMonth(${v}, this.value)" 
                             class="mass-master-control modal-input !py-1.5 rounded-lg w-full !bg-white !text-zinc-900 border-zinc-200">
-                        ${monthNames.map((name, idx) => {
-                            if (idx === 6 || idx === 7) return ''; 
+                        ${academicMonths.map(idx => {
+                            const name = monthNames[idx];
                             return `<option value="${idx}" ${idx === targetMonth ? 'selected' : ''}>${name.toUpperCase()}</option>`;
                         }).join('')}
                     </select>
@@ -14878,16 +14923,31 @@ window.regenMassSlotDatesByMonth = (voteIndex, newMonth) => {
     const giorniValidi = Array.from(checkedBoxes).map(cb => parseInt(cb.value));
     const giorniFermi = giorniValidi.length > 0 ? giorniValidi : [1, 2, 3, 4, 5, 6];
 
-    document.querySelectorAll(`.mass-slot[data-vote-idx="${voteIndex}"]`).forEach(slot => {
-        const dateInput = slot.querySelector('.mass-date');
-        if (dateInput) {
-            const date = window.generateRandomValidDateString(parseInt(newMonth), giorniFermi);
-            if (!date) {
-                alert('Non ci sono date valide nel mese selezionato per i giorni di lezione scelti.');
-                return;
-            }
-            dateInput.value = date;
+    const controls = Array.from(document.querySelectorAll('.mass-master-control'));
+    const plans = [];
+    for (const control of controls) {
+        const index = Number(control.dataset.voteIdx);
+        if (index < voteIndex) continue;
+        const month = index === Number(voteIndex)
+            ? Number(newMonth)
+            : window.getAssessmentMonthFrom(Number(newMonth), index - Number(voteIndex));
+        const date = window.generateRandomValidDateString(month, giorniFermi);
+        if (!date) {
+            alert('Non ci sono date valide nel mese selezionato o nei mesi successivi per i giorni di lezione scelti.');
+            const changedControl = controls.find(item => Number(item.dataset.voteIdx) === Number(voteIndex));
+            if (changedControl) changedControl.value = changedControl.dataset.previousMonth;
+            return;
         }
+        plans.push({ control, index, month, date });
+    }
+
+    plans.forEach(({ control, index, month, date }) => {
+        if (control.tagName === 'SELECT') control.value = String(month);
+        else control.value = date;
+        if (control.tagName === 'SELECT') control.dataset.previousMonth = String(month);
+        document.querySelectorAll(`.mass-slot[data-vote-idx="${index}"] .mass-date`).forEach(input => {
+            input.value = date;
+        });
     });
 };
 
@@ -14963,11 +15023,32 @@ window.syncMassOralDates = () => {
 
 // --- AGGIORNO LA DATA UNICA PER GLI SCRITTI/PRATICI ---
 window.updateMassSlotDatesByVoteIndex = (voteIndex, newDate) => {
-    document.querySelectorAll(`.mass-slot[data-vote-idx="${voteIndex}"]`).forEach(slot => {
-        const dateInput = slot.querySelector('.mass-date');
-        if (dateInput) {
-            dateInput.value = newDate;
+    const controls = Array.from(document.querySelectorAll('.mass-master-control'));
+    const checkedBoxes = document.querySelectorAll('input[name="mass-days"]:checked');
+    const weekdays = Array.from(checkedBoxes).map(input => Number(input.value));
+    const validWeekdays = weekdays.length ? weekdays : [1, 2, 3, 4, 5, 6];
+    const baseMonth = new Date(`${newDate}T12:00:00`).getMonth();
+    const plans = [];
+    for (const control of controls) {
+        const index = Number(control.dataset.voteIdx);
+        if (index < voteIndex) continue;
+        const date = index === Number(voteIndex)
+            ? newDate
+            : window.generateRandomValidDateString(
+                window.getAssessmentMonthFrom(baseMonth, index - Number(voteIndex)),
+                validWeekdays
+            );
+        if (!date) {
+            alert('Non ci sono date valide nei mesi successivi per i giorni di lezione scelti.');
+            return;
         }
+        plans.push({ control, index, date });
+    }
+    plans.forEach(({ control, index, date }) => {
+        control.value = date;
+        document.querySelectorAll(`.mass-slot[data-vote-idx="${index}"] .mass-date`).forEach(input => {
+            input.value = date;
+        });
     });
 };
 
@@ -15905,14 +15986,30 @@ window.prepareCompleteMassPreview = async () => {
             minV: Number(card.querySelector('.complete-min')?.value || 4),
             maxV: Number(card.querySelector('.complete-max')?.value || 9)
         }));
+        // --- NUOVA VALIDAZIONE CORRETTA ---
+    const invalidConfig = configs.find(config => {
+        // Blocco se un singolo tipo supera i 5 voti (sforerebbe comunque i mesi)
+        if (config.counts.Orale > 5 || config.counts.Scritto > 5 || config.counts.Pratico > 5) return true;
+        
+        // Blocco solo la combinazione estrema 5 + 5 (10 voti totali = Agosto)
+        if (config.counts.Orale === 5 && config.counts.Scritto === 5) return true;
+        
+        return false;
+    });
+
+    if (invalidConfig) {
+        alert(`⚠️ Configurazione non valida per ${invalidConfig.sub.toUpperCase()}:\n\n` +
+              `- Non puoi inserire più di 5 voti per lo stesso tipo (es. 6 orali).\n` +
+              `- Non puoi inserire 5 Orali e 5 Scritti contemporaneamente (sforeresti l'anno scolastico).`);
+        return;
+    }
+    // ----------------------------------
 
     // --- NUOVA VALIDAZIONE RICHIESTA ---
-    let totalTypesSelected = 0;
     let subjectsWithMultipleTypes = 0;
     const activeConfigs = configs.filter(c => {
         const typesInThisSubject = (c.counts.Orale > 0 ? 1 : 0) + (c.counts.Scritto > 0 ? 1 : 0) + (c.counts.Pratico > 0 ? 1 : 0);
         if (typesInThisSubject >= 2) subjectsWithMultipleTypes++;
-        if (typesInThisSubject > 0) totalTypesSelected += typesInThisSubject;
         return typesInThisSubject > 0;
     });
 
@@ -15936,18 +16033,16 @@ window.prepareCompleteMassPreview = async () => {
     try {
         await window.loadExamStatus();
         const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
-        const globalDate = document.getElementById('global-calendar')?.value;
-        let currentMonth = globalDate ? new Date(`${globalDate}T12:00:00`).getMonth() : new Date().getMonth();
-        if (currentMonth === 6 || currentMonth === 7) currentMonth = 8;
-        const monthsByOffset = [];
-        for (let month = currentMonth; monthsByOffset.length < activeConfigs.length + 12; month = (month + 1) % 12) {
-            if (month !== 6 && month !== 7) monthsByOffset.push(month);
-        }
+        const academicMonths = [9, 10, 11, 0, 1, 2, 3, 4, 5];
+        const annualSubjects = window.getAnnualClassSubjects(cls, ay);
         const usedFixedDates = new Set();
-        const typeOffset = { Orale: 0, Scritto: 1, Pratico: 2 };
+        activeConfigs.forEach(config => {
+            const subjectInfo = window.getAssessmentSubjectPhase(config.sub, cls, annualSubjects);
+            config.teacher = subjectInfo.teacher;
+            config.subjectPhase = subjectInfo.phase;
+        });
 
-        for (const [subjectIndex, config] of activeConfigs.entries()) {
-            config.teacher = window.getMassGradeTeacher(config.sub, cls);
+        for (const config of activeConfigs) {
             if (!config.teacher.id) throw new Error(`Non è stato possibile identificare il docente di ${config.sub}.`);
             config.schedule = window.getProfDaysForSubject(config.teacher.id, config.sub, cls);
             if (!config.schedule.giorni.length) {
@@ -15957,11 +16052,20 @@ window.prepareCompleteMassPreview = async () => {
                 ? new Map()
                 : await window.loadMassGradeHistory(students, config.sub, ay);
             config.tests = [];
+            const teacherConfigs = activeConfigs.filter(item => item.teacher.id === config.teacher.id);
+            const teacherTypes = Array.from(new Set(teacherConfigs.flatMap(item =>
+                ['Orale', 'Scritto', 'Pratico'].filter(type => item.counts[type] > 0)
+            )));
 
             for (const type of ['Orale', 'Scritto', 'Pratico']) {
                 for (let voteIndex = 0; voteIndex < config.counts[type]; voteIndex++) {
-                    const monthOffset = subjectIndex + typeOffset[type] + voteIndex;
-                    const month = monthsByOffset[monthOffset];
+                    const phase = window.getAssessmentConfigPhase(
+                        config.subjectPhase,
+                        teacherTypes,
+                        teacherConfigs.length,
+                        type
+                    );
+                    const month = window.getAssessmentMonth(voteIndex, phase);
                     const test = {
                         type,
                         voteIndex,
@@ -15993,13 +16097,13 @@ window.prepareCompleteMassPreview = async () => {
                 ? `<select class="complete-month-control modal-input !py-1.5 mt-2"
                            ${commonData} data-previous-month="${test.month}"
                            onchange="window.updateCompleteOralMonth(this)">
-                       ${monthNames.map((name, monthIndex) => {
-                           if (monthIndex === 6 || monthIndex === 7) return '';
+                       ${academicMonths.map(monthIndex => {
+                           const name = monthNames[monthIndex];
                            return `<option value="${monthIndex}" ${monthIndex === test.month ? 'selected' : ''}>${name.toUpperCase()}</option>`;
                        }).join('')}
                    </select>`
                 : `<input type="date" class="complete-fixed-date-control modal-input !py-1.5 mt-2"
-                          ${commonData} value="${test.sharedDate}" onchange="window.syncCompleteFixedDate(this)">`;
+                          ${commonData} data-previous-date="${test.sharedDate}" value="${test.sharedDate}" onchange="window.syncCompleteFixedDate(this)">`;
             return `
                 <label class="flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white p-3">
                     <span class="text-[9px] font-black uppercase text-emerald-800">${escapeCalendarHtml(config.sub)} · ${test.type} ${test.voteIndex + 1}</span>
@@ -16102,57 +16206,114 @@ window.backToCompleteMassConfig = () => {
 
 window.syncCompleteFixedDate = input => {
     const isMaster = input.classList.contains('complete-fixed-date-control');
+    const changedRow = isMaster ? null : input.closest('.complete-vote-row');
     const control = isMaster
         ? input
         : Array.from(document.querySelectorAll('.complete-fixed-date-control')).find(item =>
-            item.dataset.sub === input.closest('.complete-vote-row')?.dataset.sub
-            && item.dataset.type === input.closest('.complete-vote-row')?.dataset.type
-            && item.dataset.voteIdx === input.closest('.complete-vote-row')?.dataset.voteIdx
+            item.dataset.sub === changedRow?.dataset.sub
+            && item.dataset.type === changedRow?.dataset.type
+            && item.dataset.voteIdx === changedRow?.dataset.voteIdx
         );
-    const row = isMaster ? null : input.closest('.complete-vote-row');
+    const row = changedRow;
     const subject = control?.dataset.sub || row?.dataset.sub;
     const type = control?.dataset.type || row?.dataset.type;
     const voteIndex = control?.dataset.voteIdx || row?.dataset.voteIdx;
     if (!subject || !type || voteIndex === undefined) return;
 
+    const previousDate = control?.dataset.previousDate || '';
     if (row && control) control.value = input.value;
+    const config = window.completeMassConfigs.find(item => item.sub === subject);
+    const test = config?.tests.find(item => item.type === type && String(item.voteIndex) === voteIndex);
+    if (!config || !test) return;
+    test.sharedDate = input.value;
+    test.month = new Date(`${input.value}T12:00:00`).getMonth();
     document.querySelectorAll('.complete-vote-row').forEach(slot => {
         if (slot.dataset.sub === subject && slot.dataset.type === type && slot.dataset.voteIdx === voteIndex) {
             slot.querySelector('.complete-date').value = control?.value || input.value;
         }
     });
+    if (control) control.dataset.previousDate = control.value;
+
+    const futureTests = config.tests
+        .filter(item => item.type === type && item.voteIndex > test.voteIndex)
+        .sort((a, b) => a.voteIndex - b.voteIndex);
+    const reservedDates = new Set(Array.from(document.querySelectorAll('.complete-fixed-date-control'))
+        .filter(item => item.dataset.sub !== subject || item.dataset.type !== type || Number(item.dataset.voteIdx) <= test.voteIndex)
+        .map(item => item.value));
+    const plans = [];
+    for (const futureTest of futureTests) {
+        const month = window.getAssessmentMonthFrom(test.month, futureTest.voteIndex - test.voteIndex);
+        const date = window.generateRandomValidDateString(month, config.schedule.giorni, reservedDates);
+        if (!date) {
+            alert('Non ci sono date valide per riallineare le prove successive. Mantengo le date precedenti.');
+            if (control && previousDate) {
+                control.value = previousDate;
+                control.dataset.previousDate = previousDate;
+                test.sharedDate = previousDate;
+                test.month = new Date(`${previousDate}T12:00:00`).getMonth();
+                document.querySelectorAll('.complete-vote-row').forEach(slot => {
+                    if (slot.dataset.sub === subject && slot.dataset.type === type && slot.dataset.voteIdx === voteIndex) {
+                        slot.querySelector('.complete-date').value = previousDate;
+                    }
+                });
+            }
+            return;
+        }
+        reservedDates.add(date);
+        plans.push({ test: futureTest, date });
+    }
+    plans.forEach(({ test: futureTest, date }) => {
+        futureTest.sharedDate = date;
+        futureTest.month = new Date(`${date}T12:00:00`).getMonth();
+        const futureControl = Array.from(document.querySelectorAll('.complete-fixed-date-control')).find(item =>
+            item.dataset.sub === subject && item.dataset.type === type
+            && Number(item.dataset.voteIdx) === futureTest.voteIndex
+        );
+        if (futureControl) {
+            futureControl.value = date;
+            futureControl.dataset.previousDate = date;
+        }
+        document.querySelectorAll('.complete-vote-row').forEach(slot => {
+            if (slot.dataset.sub === subject && slot.dataset.type === type
+                && Number(slot.dataset.voteIdx) === futureTest.voteIndex) slot.querySelector('.complete-date').value = date;
+        });
+    });
 };
 
 window.updateCompleteOralMonth = select => {
     const month = Number(select.value);
-    const testConfig = window.completeMassConfigs
-        ?.find(config => config.sub === select.dataset.sub)
-        ?.tests.find(test => test.type === 'Orale' && String(test.voteIndex) === select.dataset.voteIdx);
-    if (!testConfig || !Number.isInteger(month) || month < 0 || month > 11) return;
+    const config = window.completeMassConfigs.find(item => item.sub === select.dataset.sub);
+    const test = config?.tests.find(item => item.type === 'Orale' && item.voteIndex === Number(select.dataset.voteIdx));
+    if (!config || !test || !Number.isInteger(month) || month < 0 || month > 11) return;
 
-    const rows = Array.from(document.querySelectorAll('.complete-vote-row')).filter(row =>
-        row.dataset.sub === select.dataset.sub
-        && row.dataset.type === 'Orale'
-        && row.dataset.voteIdx === select.dataset.voteIdx
-    );
-    const plannedDates = [];
-    for (const row of rows) {
-        const date = window.generateRandomValidDateString(month, testConfig.schedule?.giorni
-            || window.completeMassConfigs.find(config => config.sub === select.dataset.sub).schedule.giorni);
-        if (!date) {
-            alert('Non ci sono date valide nel mese selezionato per i giorni di lezione scelti.');
+    const selects = Array.from(document.querySelectorAll('.complete-month-control'))
+        .filter(item => item.dataset.sub === config.sub && item.dataset.type === 'Orale'
+            && Number(item.dataset.voteIdx) >= test.voteIndex)
+        .sort((a, b) => Number(a.dataset.voteIdx) - Number(b.dataset.voteIdx));
+    const plans = [];
+    for (const monthControl of selects) {
+        const index = Number(monthControl.dataset.voteIdx);
+        const targetMonth = index === test.voteIndex
+            ? month
+            : window.getAssessmentMonthFrom(month, index - test.voteIndex);
+        const rows = Array.from(document.querySelectorAll('.complete-vote-row')).filter(row =>
+            row.dataset.sub === config.sub && row.dataset.type === 'Orale' && Number(row.dataset.voteIdx) === index
+        );
+        const rowDates = rows.map(() => window.generateRandomValidDateString(targetMonth, config.schedule.giorni));
+        if (rowDates.some(date => !date)) {
+            alert('Non ci sono date valide nel mese scelto o nei mesi successivi per i giorni di lezione selezionati.');
             select.value = select.dataset.previousMonth;
             return;
         }
-        plannedDates.push({ row, date });
+        plans.push({ control: monthControl, index, month: targetMonth, rows, dates: rowDates });
     }
-    plannedDates.forEach(({ row, date }) => {
-        row.querySelector('.complete-date').value = date;
+    plans.forEach(({ control, index, month: targetMonth, rows, dates }) => {
+        control.value = String(targetMonth);
+        control.dataset.previousMonth = String(targetMonth);
+        const scheduledTest = config.tests.find(item => item.type === 'Orale' && item.voteIndex === index);
+        if (scheduledTest) scheduledTest.month = targetMonth;
+        rows.forEach((row, rowIndex) => { row.querySelector('.complete-date').value = dates[rowIndex]; });
     });
-    select.dataset.previousMonth = String(month);
-    const config = window.completeMassConfigs.find(item => item.sub === select.dataset.sub);
-    const test = config?.tests.find(item => item.type === 'Orale' && item.voteIndex === Number(select.dataset.voteIdx));
-    if (test) test.month = month;
 };
 
 window.syncCompleteOralDates = () => {
@@ -16432,11 +16593,10 @@ window.prepareMassivoPlusPreview = async () => {
             minV: Number(card.querySelector('.massivo-plus-min')?.value || 4),
             maxV: Number(card.querySelector('.massivo-plus-max')?.value || 9)
         }));
-    if (!configs.length || configs.some(config =>
-        !['Orale', 'Scritto', 'Pratico'].includes(config.type)
-        || !Number.isInteger(config.voteCount) || config.voteCount < 1 || config.voteCount > 5
-    )) {
-        alert('Seleziona un tipo di valutazione e da 1 a 5 voti per ogni materia.');
+    if (!configs.length) return alert("Seleziona almeno una materia.");
+
+    if (configs.some(config => config.voteCount > 5)) {
+        alert('⚠️ Limite raggiunto: puoi generare al massimo 5 voti per materia per sessione (coprendo l\'intero anno scolastico con la logica dei 2 mesi).');
         return;
     }
     if (configs.some(config => !isReligionSubject(config.sub) &&
@@ -16455,18 +16615,17 @@ window.prepareMassivoPlusPreview = async () => {
     try {
         await window.loadExamStatus();
         const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
-        const globalDate = document.getElementById('global-calendar')?.value;
-        let currentMonth = globalDate ? new Date(`${globalDate}T12:00:00`).getMonth() : new Date().getMonth();
-        if (currentMonth === 6 || currentMonth === 7) currentMonth = 8;
-        const monthsByOffset = [];
-        for (let month = currentMonth; monthsByOffset.length < configs.length + 5; month = (month + 1) % 12) {
-            if (month !== 6 && month !== 7) monthsByOffset.push(month);
-        }
+        const academicMonths = [9, 10, 11, 0, 1, 2, 3, 4, 5];
+        const annualSubjects = window.getAnnualClassSubjects(cls, ay);
         const usedFixedDates = new Set();
         const typeTitles = { Orale: 'Interrogazione orale', Scritto: 'Verifica scritta', Pratico: 'Prova pratica' };
+        configs.forEach(config => {
+            const subjectInfo = window.getAssessmentSubjectPhase(config.sub, cls, annualSubjects);
+            config.teacher = subjectInfo.teacher;
+            config.subjectPhase = subjectInfo.phase;
+        });
 
-        for (const [subjectIndex, config] of configs.entries()) {
-            config.teacher = window.getMassGradeTeacher(config.sub, cls);
+        for (const config of configs) {
             if (!config.teacher.id) throw new Error(`Non è stato possibile identificare il docente di ${config.sub}.`);
             config.schedule = window.getProfDaysForSubject(config.teacher.id, config.sub, cls);
             if (!config.schedule.giorni.length) {
@@ -16476,9 +16635,17 @@ window.prepareMassivoPlusPreview = async () => {
                 ? new Map()
                 : await window.loadMassGradeHistory(students, config.sub, ay);
             config.tests = [];
+            const teacherConfigs = configs.filter(item => item.teacher.id === config.teacher.id);
+            const teacherTypes = Array.from(new Set(teacherConfigs.map(item => item.type)));
+            const phase = window.getAssessmentConfigPhase(
+                config.subjectPhase,
+                teacherTypes,
+                teacherConfigs.length,
+                config.type
+            );
 
             for (let voteIndex = 0; voteIndex < config.voteCount; voteIndex++) {
-                const month = monthsByOffset[subjectIndex + voteIndex];
+                const month = window.getAssessmentMonth(voteIndex, phase);
                 const test = {
                     type: config.type,
                     voteIndex,
@@ -16507,12 +16674,13 @@ window.prepareMassivoPlusPreview = async () => {
             const dateControl = config.type === 'Orale'
                 ? `<select class="massivo-plus-month modal-input !py-1.5 mt-2" ${commonData}
                            data-previous-month="${test.month}" onchange="window.updateMassivoPlusOralMonth(this)">
-                       ${monthNames.map((name, monthIndex) => {
-                           if (monthIndex === 6 || monthIndex === 7) return '';
+                       ${academicMonths.map(monthIndex => {
+                           const name = monthNames[monthIndex];
                            return `<option value="${monthIndex}" ${monthIndex === test.month ? 'selected' : ''}>${name.toUpperCase()}</option>`;
                        }).join('')}
                    </select>`
                 : `<input type="date" class="massivo-plus-fixed-date modal-input !py-1.5 mt-2" ${commonData}
+                          data-previous-date="${test.sharedDate}"
                           value="${test.sharedDate}" onchange="window.syncMassivoPlusFixedDate(this)">`;
             return `
                 <label class="flex flex-col gap-1 rounded-xl border border-zinc-200 bg-white p-3">
@@ -16623,11 +16791,63 @@ window.syncMassivoPlusFixedDate = input => {
     const voteIndex = control?.dataset.voteIdx || row?.dataset.voteIdx;
     if (!subject || !type || voteIndex === undefined) return;
 
+    const previousDate = control?.dataset.previousDate || '';
     if (row && control) control.value = input.value;
+    const config = window.massivoPlusConfigs.find(item => item.sub === subject);
+    const test = config?.tests.find(item => item.type === type && String(item.voteIndex) === voteIndex);
+    if (!config || !test) return;
+    test.sharedDate = input.value;
+    test.month = new Date(`${input.value}T12:00:00`).getMonth();
     document.querySelectorAll('.massivo-plus-row').forEach(slot => {
         if (slot.dataset.sub === subject && slot.dataset.type === type && slot.dataset.voteIdx === voteIndex) {
             slot.querySelector('.massivo-plus-date').value = control?.value || input.value;
         }
+    });
+    if (control) control.dataset.previousDate = control.value;
+
+    const futureTests = config.tests
+        .filter(item => item.type === type && item.voteIndex > test.voteIndex)
+        .sort((a, b) => a.voteIndex - b.voteIndex);
+    const reservedDates = new Set(Array.from(document.querySelectorAll('.massivo-plus-fixed-date'))
+        .filter(item => item.dataset.sub !== subject || item.dataset.type !== type || Number(item.dataset.voteIdx) <= test.voteIndex)
+        .map(item => item.value));
+    const plans = [];
+    for (const futureTest of futureTests) {
+        const month = window.getAssessmentMonthFrom(test.month, futureTest.voteIndex - test.voteIndex);
+        const date = window.generateRandomValidDateString(month, config.schedule.giorni, reservedDates);
+        if (!date) {
+            alert('Non ci sono date valide per riallineare le prove successive. Mantengo le date precedenti.');
+            if (control && previousDate) {
+                control.value = previousDate;
+                control.dataset.previousDate = previousDate;
+                test.sharedDate = previousDate;
+                test.month = new Date(`${previousDate}T12:00:00`).getMonth();
+                document.querySelectorAll('.massivo-plus-row').forEach(slot => {
+                    if (slot.dataset.sub === subject && slot.dataset.type === type && slot.dataset.voteIdx === voteIndex) {
+                        slot.querySelector('.massivo-plus-date').value = previousDate;
+                    }
+                });
+            }
+            return;
+        }
+        reservedDates.add(date);
+        plans.push({ test: futureTest, date });
+    }
+    plans.forEach(({ test: futureTest, date }) => {
+        futureTest.sharedDate = date;
+        futureTest.month = new Date(`${date}T12:00:00`).getMonth();
+        const futureControl = Array.from(document.querySelectorAll('.massivo-plus-fixed-date')).find(item =>
+            item.dataset.sub === subject && item.dataset.type === type
+            && Number(item.dataset.voteIdx) === futureTest.voteIndex
+        );
+        if (futureControl) {
+            futureControl.value = date;
+            futureControl.dataset.previousDate = date;
+        }
+        document.querySelectorAll('.massivo-plus-row').forEach(slot => {
+            if (slot.dataset.sub === subject && slot.dataset.type === type
+                && Number(slot.dataset.voteIdx) === futureTest.voteIndex) slot.querySelector('.massivo-plus-date').value = date;
+        });
     });
 };
 
@@ -16637,18 +16857,34 @@ window.updateMassivoPlusOralMonth = select => {
     const test = config?.tests.find(item => item.type === 'Orale' && String(item.voteIndex) === select.dataset.voteIdx);
     if (!config || !test || !Number.isInteger(month) || month < 0 || month > 11) return;
 
-    const rows = Array.from(document.querySelectorAll('.massivo-plus-row')).filter(row =>
-        row.dataset.sub === config.sub && row.dataset.type === 'Orale' && row.dataset.voteIdx === select.dataset.voteIdx
-    );
-    const dates = rows.map(() => window.generateRandomValidDateString(month, config.schedule.giorni));
-    if (dates.some(date => !date)) {
-        alert('Non ci sono date valide nel mese selezionato per i giorni di lezione scelti.');
-        select.value = select.dataset.previousMonth;
-        return;
+    const selects = Array.from(document.querySelectorAll('.massivo-plus-month'))
+        .filter(item => item.dataset.sub === config.sub && item.dataset.type === 'Orale'
+            && Number(item.dataset.voteIdx) >= test.voteIndex)
+        .sort((a, b) => Number(a.dataset.voteIdx) - Number(b.dataset.voteIdx));
+    const plans = [];
+    for (const monthControl of selects) {
+        const index = Number(monthControl.dataset.voteIdx);
+        const targetMonth = index === test.voteIndex
+            ? month
+            : window.getAssessmentMonthFrom(month, index - test.voteIndex);
+        const rows = Array.from(document.querySelectorAll('.massivo-plus-row')).filter(row =>
+            row.dataset.sub === config.sub && row.dataset.type === 'Orale' && Number(row.dataset.voteIdx) === index
+        );
+        const dates = rows.map(() => window.generateRandomValidDateString(targetMonth, config.schedule.giorni));
+        if (dates.some(date => !date)) {
+            alert('Non ci sono date valide nel mese scelto o nei mesi successivi per i giorni di lezione scelti.');
+            select.value = select.dataset.previousMonth;
+            return;
+        }
+        plans.push({ control: monthControl, index, month: targetMonth, rows, dates });
     }
-    rows.forEach((row, index) => { row.querySelector('.massivo-plus-date').value = dates[index]; });
-    test.month = month;
-    select.dataset.previousMonth = String(month);
+    plans.forEach(({ control, index, month: targetMonth, rows, dates }) => {
+        control.value = String(targetMonth);
+        control.dataset.previousMonth = String(targetMonth);
+        const scheduledTest = config.tests.find(item => item.type === 'Orale' && item.voteIndex === index);
+        if (scheduledTest) scheduledTest.month = targetMonth;
+        rows.forEach((row, rowIndex) => { row.querySelector('.massivo-plus-date').value = dates[rowIndex]; });
+    });
 };
 
 window.syncMassivoPlusOralDates = () => {
@@ -17012,20 +17248,19 @@ window.generateMultiGrades = async () => {
 
     let fullData = [];
     const monthNames = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
-    const globalCalendarVal = document.getElementById('global-calendar')?.value;
-    const currentMonthIdx = globalCalendarVal ? new Date(globalCalendarVal).getMonth() : new Date().getMonth();
+    const academicMonths = [9, 10, 11, 0, 1, 2, 3, 4, 5];
     const usedFixedDates = new Set();
-    const getVoteMonth = (offset) => {
-        let month = (currentMonthIdx + offset) % 12;
-        while (month === 6 || month === 7) month = (month + 1) % 12;
-        return month;
-    };
 
     try {
         await window.loadExamStatus();
-        for (const [subjectIndex, config] of configs.entries()) {
+        configs.forEach(config => {
+            const subjectInfo = window.getAssessmentSubjectPhase(config.sub, cls);
+            config.teacher = subjectInfo.teacher;
+            config.subjectPhase = subjectInfo.phase;
+        });
+        for (const config of configs) {
             const { sub, type, minV, maxV, voteCount } = config;
-            const teacher = window.getMassGradeTeacher(sub, cls);
+            const teacher = config.teacher;
             if (!teacher.id) {
                 throw new Error(`Non è stato possibile identificare il docente di ${sub}.`);
             }
@@ -17039,8 +17274,16 @@ window.generateMultiGrades = async () => {
             const history = isReligionSubject(sub)
                 ? new Map()
                 : await window.loadMassGradeHistory(students, sub, ay);
+            const teacherConfigs = configs.filter(item => item.teacher.id === teacher.id);
+            const teacherTypes = Array.from(new Set(teacherConfigs.map(item => item.type)));
+            const phase = window.getAssessmentConfigPhase(
+                config.subjectPhase,
+                teacherTypes,
+                teacherConfigs.length,
+                type
+            );
             const voteMonths = Array.from({ length: voteCount }, (_, index) =>
-                getVoteMonth(subjectIndex + index)
+                window.getAssessmentMonth(index, phase)
             );
             const sharedDates = Array(voteCount).fill(null);
             if (type === 'Scritto' || type === 'Pratico') {
@@ -17060,7 +17303,7 @@ window.generateMultiGrades = async () => {
                 }
             }
 
-            fullData.push({ sub, type, minV, maxV, voteCount, teacher, schedule, history, voteMonths, sharedDates });
+            fullData.push({ sub, type, minV, maxV, voteCount, teacher, phase, schedule, history, voteMonths, sharedDates });
         }
     } catch (error) {
         console.error('Errore preparazione generatore multi-materia:', error);
@@ -17104,8 +17347,8 @@ window.generateMultiGrades = async () => {
                 controlHtml = `<select class="multi-month-control modal-input !py-1.5 mt-2 !bg-white !text-zinc-900"
                                 data-sub="${config.sub}" data-vote-idx="${index}" data-previous-month="${month}"
                                 onchange="window.updateMultiVoteMonth(this)">
-                                ${monthNames.map((name, monthIndex) => {
-                                    if (monthIndex === 6 || monthIndex === 7) return '';
+                                ${academicMonths.map(monthIndex => {
+                                    const name = monthNames[monthIndex];
                                     return `<option value="${monthIndex}" ${monthIndex === month ? 'selected' : ''}>${name.toUpperCase()}</option>`;
                                 }).join('')}
                                </select>`;
@@ -17215,7 +17458,42 @@ window.syncMultiWrittenDate = (input) => {
     if (control) {
         control.dataset.previousDate = input.value;
         const config = window.multiGradeDateConfig?.find(item => item.sub === subject);
-        if (config) config.sharedDates[Number(voteIndex)] = input.value;
+        if (config) {
+            config.sharedDates[Number(voteIndex)] = input.value;
+            const baseMonth = new Date(`${input.value}T12:00:00`).getMonth();
+            const futureControls = Array.from(document.querySelectorAll('.multi-fixed-date-control'))
+                .filter(item => item.dataset.sub === subject && Number(item.dataset.voteIdx) > Number(voteIndex))
+                .sort((a, b) => Number(a.dataset.voteIdx) - Number(b.dataset.voteIdx));
+            const reservedDates = new Set(Array.from(document.querySelectorAll('.multi-fixed-date-control'))
+                .filter(item => item.dataset.sub !== subject || Number(item.dataset.voteIdx) <= Number(voteIndex))
+                .map(item => item.value));
+            const futureDates = [];
+            for (const futureControl of futureControls) {
+                const futureIndex = Number(futureControl.dataset.voteIdx);
+                const month = window.getAssessmentMonthFrom(baseMonth, futureIndex - Number(voteIndex));
+                const date = window.generateRandomValidDateString(month, config.schedule.giorni, reservedDates);
+                if (!date) {
+                    alert('Non ci sono date valide per riallineare le prove successive. Mantengo le date precedenti.');
+                    input.value = previousDate;
+                    control.dataset.previousDate = previousDate;
+                    config.sharedDates[Number(voteIndex)] = previousDate;
+                    document.querySelectorAll('.multi-row-data').forEach(row => {
+                        if (row.dataset.sub === subject && row.dataset.voteIdx === voteIndex) row.querySelector('.m-data').value = previousDate;
+                    });
+                    return;
+                }
+                reservedDates.add(date);
+                futureDates.push({ control: futureControl, index: futureIndex, date });
+            }
+            futureDates.forEach(({ control: futureControl, index, date }) => {
+                futureControl.value = date;
+                futureControl.dataset.previousDate = date;
+                config.sharedDates[index] = date;
+                document.querySelectorAll('.multi-row-data').forEach(row => {
+                    if (row.dataset.sub === subject && Number(row.dataset.voteIdx) === index) row.querySelector('.m-data').value = date;
+                });
+            });
+        }
     } else {
         const fixedControl = Array.from(document.querySelectorAll('.multi-fixed-date-control'))
             .find(dateInput => dateInput.dataset.sub === subject && dateInput.dataset.voteIdx === voteIndex);
@@ -17233,23 +17511,34 @@ window.updateMultiVoteMonth = (select) => {
     const config = window.multiGradeDateConfig?.find(item => item.sub === subject);
     if (!config || !Number.isInteger(month)) return;
 
-    const firstDate = window.generateRandomValidDateString(month, config.schedule.giorni);
-    if (!firstDate) {
-        alert(`Non ci sono date valide nel mese selezionato per ${subject} nei giorni previsti dall'orario.`);
-        select.value = select.dataset.previousMonth;
-        return;
+    const selects = Array.from(document.querySelectorAll('.multi-month-control'))
+        .filter(item => item.dataset.sub === subject && Number(item.dataset.voteIdx) >= Number(voteIndex))
+        .sort((a, b) => Number(a.dataset.voteIdx) - Number(b.dataset.voteIdx));
+    const plans = [];
+    for (const monthControl of selects) {
+        const index = Number(monthControl.dataset.voteIdx);
+        const targetMonth = index === Number(voteIndex)
+            ? month
+            : window.getAssessmentMonthFrom(month, index - Number(voteIndex));
+        const firstDate = window.generateRandomValidDateString(targetMonth, config.schedule.giorni);
+        if (!firstDate) {
+            alert(`Non ci sono date valide nei mesi selezionati per ${subject} nei giorni previsti dall'orario.`);
+            select.value = select.dataset.previousMonth;
+            return;
+        }
+        plans.push({ control: monthControl, index, targetMonth });
     }
 
-    document.querySelectorAll('.multi-row-data').forEach(row => {
-        if (row.dataset.sub === subject && row.dataset.voteIdx === voteIndex) {
-            const dateInput = row.querySelector('.m-data');
-            if (dateInput) {
-                dateInput.value = window.generateRandomValidDateString(month, config.schedule.giorni) || firstDate;
+    plans.forEach(({ control, index, targetMonth }) => {
+        control.value = String(targetMonth);
+        control.dataset.previousMonth = String(targetMonth);
+        config.voteMonths[index] = targetMonth;
+        document.querySelectorAll('.multi-row-data').forEach(row => {
+            if (row.dataset.sub === subject && Number(row.dataset.voteIdx) === index) {
+                row.querySelector('.m-data').value = window.generateRandomValidDateString(targetMonth, config.schedule.giorni);
             }
-        }
+        });
     });
-    config.voteMonths[Number(voteIndex)] = month;
-    select.dataset.previousMonth = String(month);
 };
 
 window.submitMultiGrades = async () => {
