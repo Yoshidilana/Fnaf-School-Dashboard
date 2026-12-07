@@ -11860,36 +11860,88 @@ nuovoUtente: function() {
         </div>`;
 },
 
-    salvaNuovoUtente: async function() {
-        const id = document.getElementById('new-u-id').value.trim();
-        const name = document.getElementById('new-u-name').value.trim();
-        const role = normalizeRoleLabel(document.getElementById('new-u-role').value);
-        const selectedClasses = Array.from(document.querySelectorAll('.prof-class-check:checked')).map(cb => cb.value);
-        if(!id || !name) return alert("⚠️ ID e Nome obbligatori!");
-        
-        try {
-            const data = { name, role, avatar: document.getElementById('reg-avatar').value.trim() };
-            if (getRoleType(role) === ROLES.STUDENTE) data.classe = selectedClasses[0];
-            else data.classi_docente = selectedClasses;
+salvaNuovoUtente: async function() {
+    const id = document.getElementById('new-u-id').value.trim();
+    const name = document.getElementById('new-u-name').value.trim();
+    const role = normalizeRoleLabel(document.getElementById('new-u-role').value);
+    const avatar = document.getElementById('reg-avatar').value.trim();
+    const selectedClasses = Array.from(document.querySelectorAll('.prof-class-check:checked')).map(cb => cb.value);
+    
+    // --- NUOVA LOGICA MATERIE ---
+    const materieRaw = document.getElementById('new-u-materie')?.value || "";
+    // ----------------------------
 
-            await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'assignments', id), data, { merge: true });
-            alert("✅ Salvato!");
-            this.mostraListaUtenti();
-        } catch (e) { alert(e.message); }
-    },
+    if(!id || !name) return alert("⚠️ ID e Nome obbligatori!");
+    
+    try {
+        const data = { 
+            name, 
+            role, 
+            avatar: avatar 
+        };
 
-    modificaUtente: function(id) {
-        const u = window.allUsers.find(user => user.id === id);
-        if(!u) return;
-        this.nuovoUtente();
-        document.getElementById('new-u-id').value = id;
-        document.getElementById('new-u-id').disabled = true;
-        document.getElementById('new-u-name').value = u.name || '';
-        document.getElementById('new-u-role').value = normalizeRoleLabel(u.role);
-        document.getElementById('reg-avatar').value = u.avatar || u.avatar_npc || '';
-        const classi = Array.isArray(u.classi_docente) ? u.classi_docente : (u.classe ? [u.classe] : []);
-        document.querySelectorAll('.prof-class-check').forEach(cb => cb.checked = classi.includes(cb.value));
-    },
+        const roleType = getRoleType(role);
+
+        // Gestione Classi
+        if (roleType === ROLES.STUDENTE) {
+            data.classe = selectedClasses[0] || null;
+        } else {
+            data.classi_docente = selectedClasses;
+            
+            // --- SALVATAGGIO MATERIE (Solo per Staff) ---
+            if (materieRaw) {
+                // Trasforma "italiano, storia" in ["italiano", "storia"]
+                data.materie = materieRaw.split(',')
+                    .map(m => m.trim().toLowerCase())
+                    .filter(m => m !== "");
+            } else {
+                data.materie = []; // Reset se vuoto
+            }
+        }
+
+        await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'assignments', id), data, { merge: true });
+        alert("✅ Utente salvato correttamente nel database!");
+        this.mostraListaUtenti();
+    } catch (e) { 
+        console.error("Errore salvataggio admin:", e);
+        alert("Errore: " + e.message); 
+    }
+},
+
+modificaUtente: function(id) {
+    const u = window.allUsers.find(user => user.id === id);
+    if(!u) return;
+
+    // Apre il form (che resetta i campi)
+    this.nuovoUtente();
+
+    // Popola i campi base
+    document.getElementById('new-u-id').value = id;
+    document.getElementById('new-u-id').disabled = true;
+    document.getElementById('new-u-name').value = u.name || '';
+    document.getElementById('new-u-role').value = normalizeRoleLabel(u.role);
+    document.getElementById('reg-avatar').value = u.avatar || u.avatar_npc || '';
+
+    // Popola le Classi
+    const classi = Array.isArray(u.classi_docente) ? u.classi_docente : (u.classe ? [u.classe] : []);
+    document.querySelectorAll('.prof-class-check').forEach(cb => cb.checked = classi.includes(cb.value));
+
+    // --- NUOVA LOGICA: RIPRISTINO MATERIE NEL FORM ---
+    const materiaGroup = document.getElementById('materia-input-group');
+    const materiaInput = document.getElementById('new-u-materie');
+    
+    const roleType = getRoleType(u.role);
+    const isStaff = [ROLES.PROF, ROLES.PRESIDE, ROLES.VICE_PRESIDE].includes(roleType);
+
+    if (isStaff) {
+        materiaGroup.classList.remove('hidden');
+        if (Array.isArray(u.materie)) {
+            materiaInput.value = u.materie.join(', ');
+        } else {
+            materiaInput.value = u.materie || '';
+        }
+    }
+},
 
     eliminaUtente: async function(id) {
         if(!confirm("Eliminare l'utente?")) return;
