@@ -14892,14 +14892,11 @@ return `
                 ⬅ Torna alla Configurazione
             </button>
             <p class="text-[9px] text-stone-500 font-black uppercase">05 · Revisione individuale</p>
-            <div class="flex items-center gap-2">
-                ${isOrale ? `
-                    <button onclick="window.syncMassOralDates()" class="text-[8px] text-blue-700 font-bold uppercase hover:text-blue-800 whitespace-nowrap">
-                        Sincronizza date orali 📅
-                    </button>` : '' 
-                }
-                <button onclick="window.prepareMassGradesList()" class="text-[8px] text-red-600 font-bold uppercase hover:text-red-700 whitespace-nowrap">Rigenera tutto 🎲</button>
-            </div>
+<div class="flex items-center gap-2">
+    ${isOrale ? `<button onclick="window.syncMassOralDates()" class="text-[8px] text-blue-700 font-bold uppercase hover:text-blue-800">Sincronizza orali 📅</button>` : ''}
+    <button onclick="window.syncMassPracticalDates()" class="text-[8px] text-emerald-700 font-bold uppercase hover:text-emerald-800">Sincronizza pratici 🧪</button>
+    <button onclick="window.prepareMassGradesList()" class="text-[8px] text-red-600 font-bold uppercase hover:text-red-700">Rigenera tutto 🎲</button>
+</div>
         </div>
     `;
 
@@ -14915,6 +14912,30 @@ return `
     confirmBtn.disabled = false;
     confirmBtn.innerText = "REGISTRA TUTTI I VOTI";
     confirmBtn.onclick = window.submitQuickMassGrades;
+};
+
+window.syncMassPracticalDates = () => {
+    const sub = document.getElementById('quick-mass-sub').value;
+    const teacher = window.getMassGradeTeacher(sub, window.selectedClass);
+    const schedule = window.getProfDaysForSubject(teacher.id, sub, window.selectedClass);
+    
+    // Funzione interna per il rapido che ha una struttura leggermente diversa
+    document.querySelectorAll('.mass-row').forEach((row, studentIdx) => {
+        const slots = row.querySelectorAll('.mass-slot');
+        slots.forEach(slot => {
+            const dateInput = slot.querySelector('.mass-date');
+            const vIdx = slot.dataset.voteIdx;
+            // Recuperiamo il mese scelto dall'header
+            const month = Number(document.querySelector(`.mass-master-control[data-vote-idx="${vIdx}"]`)?.value);
+            
+            if (dateInput && !isNaN(month)) {
+                const validDates = window.getValidDatesInMonth(month, schedule.giorni);
+                if (validDates.length > 0) {
+                    dateInput.value = validDates[studentIdx % validDates.length];
+                }
+            }
+        });
+    });
 };
 
 // --- AGGIORNO SOLO LO SLOT DEL VOTO SELEZIONATO SE SI CAMBIA IL MESE ---
@@ -16174,9 +16195,10 @@ window.prepareCompleteMassPreview = async () => {
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
                 <button type="button" onclick="window.backToCompleteMassConfig()" class="text-[9px] font-black uppercase text-zinc-500">⬅ Parametri</button>
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="window.syncCompleteOralDates()" class="rounded-lg bg-emerald-700 px-3 py-1.5 text-[9px] font-black uppercase text-white">Sincronizza orali 📅</button>
-                    <button type="button" onclick="window.prepareCompleteMassPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
-                </div>
+    <button type="button" onclick="window.syncCompleteOralDates()" class="rounded-lg bg-emerald-700 px-3 py-1.5 text-[9px] font-black uppercase text-white">Sincronizza orali 📅</button>
+    <button type="button" onclick="window.syncCompletePracticalDates()" class="rounded-lg bg-blue-700 px-3 py-1.5 text-[9px] font-black uppercase text-white">Sincronizza pratici 🧪</button>
+    <button type="button" onclick="window.prepareCompleteMassPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
+</div>
             </div>
             <div class="mass-config-card">
                 <p class="mass-config-heading">🗓️ Date e argomenti delle prove</p>
@@ -16196,6 +16218,10 @@ window.prepareCompleteMassPreview = async () => {
         confirmButton.innerText = 'Conferma';
         confirmButton.classList.add('hidden');
     }
+};
+
+window.syncCompletePracticalDates = () => {
+    window.syncGenericDates('.complete-vote-row', 'Pratico', window.completeMassConfigs);
 };
 
 window.backToCompleteMassConfig = () => {
@@ -17903,10 +17929,11 @@ window.generateMTMPreview = async () => {
     step3.innerHTML = `
         <div class="flex justify-between items-center bg-orange-50 p-3 rounded-xl mb-4 border border-orange-100">
             <button onclick="window.goBackToMTMStep2()" class="text-[9px] font-black uppercase text-zinc-400 hover:text-orange-600">⬅ Parametri</button>
-            <div class="flex gap-2">
-                <button onclick="window.syncMTMOralDates()" class="bg-orange-600 text-white px-3 py-1.5 rounded-lg text-[9px] font-black uppercase shadow-sm">Sincronizza date orali 📅</button>
-                <button onclick="window.generateMTMPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
-            </div>
+<div class="flex gap-2">
+    <button onclick="window.syncMTMOralDates()" class="bg-orange-600 text-white px-3 py-1.5 rounded-lg text-[9px] font-black uppercase shadow-sm">Sincronizza date orali 📅</button>
+    <button onclick="window.syncMTMPracticalDates()" class="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-[9px] font-black uppercase shadow-sm">Sincronizza date pratici 🧪</button>
+    <button onclick="window.generateMTMPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
+</div>
         </div>
         <div class="mass-students-list">
             ${students.map(s => {
@@ -17962,6 +17989,14 @@ window.generateMTMPreview = async () => {
     confirm.disabled = false;
     confirm.innerText = "REGISTRA TUTTI I VOTI";
     confirm.onclick = window.submitMTMGrades;
+};
+
+window.syncMTMPracticalDates = () => {
+    const rows = Array.from(document.querySelectorAll('.multi-row-data[data-type="Pratico"]'));
+    if (rows.length === 0) return;
+    
+    // Stessa logica della funzione syncMTMOralDates che ti ho dato prima, ma per i Pratici
+    window.executeMTMSync('Pratico'); 
 };
 
 window.submitMTMGrades = async () => {
@@ -18094,6 +18129,72 @@ window.syncMTMOralDates = () => {
                 const input = row.querySelector('.m-data');
                 input.value = validDates[idx % validDates.length];
                 input.style.backgroundColor = '#fff7ed';
+                setTimeout(() => input.style.backgroundColor = '', 600);
+            });
+        }
+    });
+};
+
+// Estrae le date valide in un mese in base all'orario prof
+window.getValidDatesInMonth = (month, allowedDays) => {
+    const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
+    const yearStart = parseInt(ay.split('/')[0]);
+    const year = month >= 8 ? yearStart : yearStart + 1;
+    const dates = [];
+    for (let d = 1; d <= new Date(year, month + 1, 0).getDate(); d++) {
+        const date = new Date(year, month, d, 12);
+        if (allowedDays.includes(date.getDay()) && !window.isRegistrationBlocked(date)) {
+            dates.push(date.toISOString().split('T')[0]);
+        }
+    }
+    return dates;
+};
+
+// Sincronizzatore generico per i generatori complessi (Completo, Plus)
+window.syncGenericDates = (rowSelector, type, configs) => {
+    configs.forEach(config => {
+        config.tests.filter(t => t.type === type).forEach(test => {
+            const rows = Array.from(document.querySelectorAll(`${rowSelector}[data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"]`));
+            const monthControl = document.querySelector(`[data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].complete-month-control, [data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].massivo-plus-month, [data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].multi-month-control`);
+            
+            // Se è un pratico che era nato come "data fissa", prendiamo il mese dalla data fissa
+            let month = monthControl ? Number(monthControl.value) : new Date(rows[0].querySelector('input[type="date"]').value).getMonth();
+
+            const validDates = window.getValidDatesInMonth(month, config.schedule.giorni);
+            if (validDates.length > 0) {
+                rows.forEach((row, idx) => {
+                    const input = row.querySelector('input[type="date"]');
+                    input.value = validDates[idx % validDates.length];
+                    input.style.backgroundColor = '#ecfdf5';
+                    setTimeout(() => input.style.backgroundColor = '', 600);
+                });
+            }
+        });
+    });
+};
+
+// Esecutore specifico per il Multi-Tipo (MTM)
+window.executeMTMSync = (type) => {
+    const rows = Array.from(document.querySelectorAll(`.multi-row-data[data-type="${type}"]`));
+    const groups = {};
+    rows.forEach(r => {
+        const key = `${r.dataset.sub}_${r.dataset.voteIdx}`;
+        if(!groups[key]) groups[key] = [];
+        groups[key].push(r);
+    });
+
+    Object.keys(groups).forEach(key => {
+        const groupRows = groups[key];
+        const config = groupRows[0].dataset;
+        const schedule = window.getProfDaysForSubject(config.profid, config.sub, window.selectedClass);
+        const currentMonth = new Date(groupRows[0].querySelector('.m-data').value).getMonth();
+        const validDates = window.getValidDatesInMonth(currentMonth, schedule.giorni);
+
+        if (validDates.length > 0) {
+            groupRows.forEach((row, idx) => {
+                const input = row.querySelector('.m-data');
+                input.value = validDates[idx % validDates.length];
+                input.style.backgroundColor = '#f0f9ff';
                 setTimeout(() => input.style.backgroundColor = '', 600);
             });
         }
