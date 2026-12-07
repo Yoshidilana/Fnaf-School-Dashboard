@@ -16220,10 +16220,6 @@ window.prepareCompleteMassPreview = async () => {
     }
 };
 
-window.syncCompletePracticalDates = () => {
-    window.syncGenericDates('.complete-vote-row', 'Pratico', window.completeMassConfigs);
-};
-
 window.backToCompleteMassConfig = () => {
     document.getElementById('complete-mass-step-2').classList.add('hidden');
     document.getElementById('complete-mass-step-1').classList.remove('hidden');
@@ -16773,10 +16769,11 @@ window.prepareMassivoPlusPreview = async () => {
         step2.innerHTML = `
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-100 bg-violet-50 p-3">
                 <button type="button" onclick="window.backToMassivoPlusConfig()" class="text-[9px] font-black uppercase text-zinc-500">⬅ Parametri</button>
-                <div class="flex items-center gap-2">
-                    <button type="button" onclick="window.syncMassivoPlusOralDates()" class="rounded-lg bg-violet-700 px-3 py-1.5 text-[9px] font-black uppercase text-white">Sincronizza orali 📅</button>
-                    <button type="button" onclick="window.prepareMassivoPlusPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
-                </div>
+<div class="flex items-center gap-2">
+    <button type="button" onclick="window.syncMassivoPlusOralDates()" class="rounded-lg bg-violet-700 px-3 py-1.5 text-[9px] font-black uppercase text-white">Sincronizza orali 📅</button>
+    <button type="button" onclick="window.syncMassivoPlusPracticalDates()" class="rounded-lg bg-blue-700 px-3 py-1.5 text-[9px] font-black uppercase text-white">Sincronizza pratici 🧪</button>
+    <button type="button" onclick="window.prepareMassivoPlusPreview()" class="text-[9px] font-black uppercase text-red-600">Rigenera tutto 🎲</button>
+</div>
             </div>
             <div class="mass-config-card">
                 <p class="mass-config-heading">🗓️ Date e argomenti delle prove</p>
@@ -17990,15 +17987,6 @@ window.generateMTMPreview = async () => {
     confirm.innerText = "REGISTRA TUTTI I VOTI";
     confirm.onclick = window.submitMTMGrades;
 };
-
-window.syncMTMPracticalDates = () => {
-    const rows = Array.from(document.querySelectorAll('.multi-row-data[data-type="Pratico"]'));
-    if (rows.length === 0) return;
-    
-    // Stessa logica della funzione syncMTMOralDates che ti ho dato prima, ma per i Pratici
-    window.executeMTMSync('Pratico'); 
-};
-
 window.submitMTMGrades = async () => {
     const rows = document.querySelectorAll('.multi-row-data');
     if (rows.length === 0) return;
@@ -18135,7 +18123,21 @@ window.syncMTMOralDates = () => {
     });
 };
 
-// Estrae le date valide in un mese in base all'orario prof
+// Sincronizzatore Pratici per Generatore Completo e Massivo Plus
+window.syncCompletePracticalDates = () => {
+    window.syncGenericDates('.complete-vote-row', 'Pratico', window.completeMassConfigs);
+};
+
+window.syncMassivoPlusPracticalDates = () => {
+    window.syncGenericDates('.massivo-plus-row', 'Pratico', window.massivoPlusConfigs);
+};
+
+// Sincronizzatore Pratici specifico per Multi-Tipo (MTM)
+window.syncMTMPracticalDates = () => {
+    window.executeMTMSync('Pratico'); 
+};
+
+// MOTORE UNIVERSALE DI DISTRIBUZIONE (Gestisce il carico per giorno)
 window.getValidDatesInMonth = (month, allowedDays) => {
     const ay = document.getElementById('current-academic-year').innerText.replace('A.S. ', '').trim();
     const yearStart = parseInt(ay.split('/')[0]);
@@ -18150,20 +18152,20 @@ window.getValidDatesInMonth = (month, allowedDays) => {
     return dates;
 };
 
-// Sincronizzatore generico per i generatori complessi (Completo, Plus)
 window.syncGenericDates = (rowSelector, type, configs) => {
     configs.forEach(config => {
         config.tests.filter(t => t.type === type).forEach(test => {
             const rows = Array.from(document.querySelectorAll(`${rowSelector}[data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"]`));
-            const monthControl = document.querySelector(`[data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].complete-month-control, [data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].massivo-plus-month, [data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].multi-month-control`);
-            
-            // Se è un pratico che era nato come "data fissa", prendiamo il mese dalla data fissa
+            if (rows.length === 0) return;
+
+            const monthControl = document.querySelector(`[data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].complete-month-control, [data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].massivo-plus-month`);
             let month = monthControl ? Number(monthControl.value) : new Date(rows[0].querySelector('input[type="date"]').value).getMonth();
 
             const validDates = window.getValidDatesInMonth(month, config.schedule.giorni);
             if (validDates.length > 0) {
                 rows.forEach((row, idx) => {
                     const input = row.querySelector('input[type="date"]');
+                    // Qui avviene la magia: se ci sono meno date che studenti, ricomincia il giro (modulo)
                     input.value = validDates[idx % validDates.length];
                     input.style.backgroundColor = '#ecfdf5';
                     setTimeout(() => input.style.backgroundColor = '', 600);
@@ -18173,7 +18175,6 @@ window.syncGenericDates = (rowSelector, type, configs) => {
     });
 };
 
-// Esecutore specifico per il Multi-Tipo (MTM)
 window.executeMTMSync = (type) => {
     const rows = Array.from(document.querySelectorAll(`.multi-row-data[data-type="${type}"]`));
     const groups = {};
@@ -18185,8 +18186,9 @@ window.executeMTMSync = (type) => {
 
     Object.keys(groups).forEach(key => {
         const groupRows = groups[key];
-        const config = groupRows[0].dataset;
-        const schedule = window.getProfDaysForSubject(config.profid, config.sub, window.selectedClass);
+        const sub = groupRows[0].dataset.sub;
+        const profId = groupRows[0].dataset.profid;
+        const schedule = window.getProfDaysForSubject(profId, sub, window.selectedClass);
         const currentMonth = new Date(groupRows[0].querySelector('.m-data').value).getMonth();
         const validDates = window.getValidDatesInMonth(currentMonth, schedule.giorni);
 
