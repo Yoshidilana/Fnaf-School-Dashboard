@@ -6,7 +6,8 @@ FAZBEAR CLASSROOM OS - REGISTRO ELETTRONICO & ARCHIVIO "FNAF SCHOOL"
 Questo sito è il registro elettronico e l'archivio storico basato sulla web-series 
 "FNaF School" (2020-2024) del Sottoscritto, Yoshi di Lana, progettato per gestire voti, crediti 
 e carriere degli animatronics della serie. Per simulare il Registro Elettronico della Scuola Fazbear II. 
-è stato creato solo a Febbraio 2026, dopo che la serie è stata completata e archiviata.
+è stato creato solo a Febbraio 2026, dopo che la serie è stata completata e archiviata. 
+NON E' UN VERO REGISTRO ELETTRONICO, MA UN GESTIONALE SCOLASTICO DI FANTASIA PER LA WEB-SERIES "FNAF SCHOOL" (2020-2024).!!
 
 📌 STRUTTURA CANONICA E REGOLE PER AGENTI IA:
 1. CHE COS'È: Un gestionale scolastico reale (HTML/Firebase) che traccia la carriera
@@ -18158,6 +18159,7 @@ window.syncGenericDates = (rowSelector, type, configs) => {
             const rows = Array.from(document.querySelectorAll(`${rowSelector}[data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"]`));
             if (rows.length === 0) return;
 
+            // Troviamo il mese
             const monthControl = document.querySelector(`[data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].complete-month-control, [data-sub="${config.sub}"][data-type="${type}"][data-vote-idx="${test.voteIndex}"].massivo-plus-month`);
             let month = monthControl ? Number(monthControl.value) : new Date(rows[0].querySelector('input[type="date"]').value).getMonth();
 
@@ -18165,8 +18167,11 @@ window.syncGenericDates = (rowSelector, type, configs) => {
             if (validDates.length > 0) {
                 rows.forEach((row, idx) => {
                     const input = row.querySelector('input[type="date"]');
-                    // Qui avviene la magia: se ci sono meno date che studenti, ricomincia il giro (modulo)
-                    input.value = validDates[idx % validDates.length];
+                    // --- LOGICA RAGGRUPPAMENTO (3 per giorno) ---
+                    const groupSize = 3; 
+                    const dayIndex = Math.floor(idx / groupSize) % validDates.length;
+                    input.value = validDates[dayIndex];
+                    // --------------------------------------------
                     input.style.backgroundColor = '#ecfdf5';
                     setTimeout(() => input.style.backgroundColor = '', 600);
                 });
@@ -18195,7 +18200,11 @@ window.executeMTMSync = (type) => {
         if (validDates.length > 0) {
             groupRows.forEach((row, idx) => {
                 const input = row.querySelector('.m-data');
-                input.value = validDates[idx % validDates.length];
+                // --- LOGICA RAGGRUPPAMENTO (3 per giorno) ---
+                const groupSize = 3;
+                const dayIndex = Math.floor(idx / groupSize) % validDates.length;
+                input.value = validDates[dayIndex];
+                // --------------------------------------------
                 input.style.backgroundColor = '#f0f9ff';
                 setTimeout(() => input.style.backgroundColor = '', 600);
             });
